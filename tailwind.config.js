@@ -1,0 +1,28 @@
+/** @type {import('tailwindcss').Config} */
+export default {
+  content: ['./index.html', './src/**/*.{ts,tsx}'],
+  theme: {
+    extend: {
+      colors: {
+        navy: { DEFAULT: '#102B42', 2: '#183B53', 3: '#24506F' },
+        accent: { DEFAULT: '#83D66C', soft: '#E7F6E1' },
+        forest: { DEFAULT: '#246443', soft: '#E3EFE8' },
+        canvas: '#F4F6F8',
+      },
+      fontFamily: {
+        sans: ['Inter', 'ui-sans-serif', 'system-ui', '-apple-system', 'Segoe UI', 'Roboto', 'sans-serif'],
+        display: ['"Plus Jakarta Sans"', 'Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+      },
+      boxShadow: {
+        card: '0 1px 2px rgba(16,43,66,0.04), 0 4px 16px -4px rgba(16,43,66,0.08)',
+        lift: '0 8px 30px -8px rgba(16,43,66,0.25)',
+      },
+      keyframes: {
+        fadeUp: { '0%': { opacity: 0, transform: 'translateY(6px)' }, '100%': { opacity: 1, transform: 'none' } },
+        pop: { '0%': { opacity: 0, transform: 'scale(.97)' }, '100%': { opacity: 1, transform: 'none' } },
+      },
+      animation: { fadeUp: 'fadeUp .28s ease-out both', pop: 'pop .18s ease-out both' },
+    },
+  },
+  plugins: [],
+};
