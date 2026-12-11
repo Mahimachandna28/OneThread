@@ -1,532 +1,444 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import type {
-  Category,
-  ClosureReview,
-  Department,
-  Feedback,
-  FollowUp,
-  InternalNote,
-  Priority,
-  Role,
-  SupportAction,
-  SupportCase,
-  TimelineEvent,
-} from '../types';
+import type { Category, Department, FollowUp, Feedback, Priority, SupportCase, TimelineEvent } from '../types';
 import { buildSeedCases, caseIdFor, SEED_NEXT_CASE_NUMBER } from '../data/seed';
-import { userById, userName } from '../data/users';
-import { nowIso, uid, fmtDate } from '../lib/utils';
-
-export type Screen =
-  // student
-  | 'student-home'
-  | 'student-request'
-  | 'student-journey'
-  | 'student-team'
-  | 'student-feedback'
-  // coordinator
-  | 'overview'
-  | 'cases'
-  | 'case'
-  | 'departments'
-  | 'followups'
-  | 'insights'
-  | 'safeguarding'
-  // department roles
-  | 'dept-tasks';
-
-export type CaseTab = 'overview' | 'assessment' | 'plan' | 'followups' | 'notes' | 'feedback';
+import { ACTION_TEMPLATES, DEPT_DEFAULT_OWNER, userById } from '../data/users';
+import { dayOffset, fmtDate, nowIso, uid } from '../lib/utils';
 
 export interface NewRequest {
-  studentName: string;
-  studentId: string;
-  course: string;
-  year: string;
   categories: Category[];
   description: string;
-  contactMethod: SupportCase['contactMethod'];
   urgency: SupportCase['urgency'];
+  contactMethod: SupportCase['contactMethod'];
   privateConversation: boolean;
-  consent: boolean;
 }
 
-interface PersistedState {
+export type Column = 'new' | 'planning' | 'active' | 'followup' | 'closed';
+
+export const columnOf = (c: SupportCase): Column =>
+  c.status === 'New'
+    ? 'new'
+    : c.status === 'Under Assessment'
+      ? 'planning'
+      : c.status === 'In Progress'
+        ? 'active'
+        : c.status === 'Closed'
+          ? 'closed'
+          : 'followup';
+
+/** Department tasks only; the coordinator's own work is shown separately. */
+export const tasksOf = (c: SupportCase) => c.actions.filter((a) => a.department !== 'Coordinator');
+
+export const closureChecks = (c: SupportCase) => {
+  const t = tasksOf(c);
+  return [
+    { label: 'All tasks done', ok: t.length > 0 && t.every((a) => a.status === 'Completed') },
+    { label: 'Check-in held', ok: c.followUps.some((f) => f.status === 'Completed') },
+    { label: 'Student feedback in', ok: !!c.feedback },
+  ];
+};
+
+interface State {
   version: number;
   cases: SupportCase[];
-  nextCaseNumber: number;
+  next: number;
   userId: string | null;
-  screen: Screen;
-  caseId: string | null;
-  studentCaseId: string | null; // which of the student's cases they're viewing
+  seen: Record<string, string>;
 }
 
 interface Toast {
   id: string;
   text: string;
-  tone: 'success' | 'info' | 'warn';
+  tone: 'ok' | 'warn';
 }
 
-const STORAGE_KEY = 'onethread-demo-v1';
-const VERSION = 3;
+const KEY = 'onethread-v2';
+const VERSION = 1;
+const fresh = (): State => ({ version: VERSION, cases: buildSeedCases(), next: SEED_NEXT_CASE_NUMBER, userId: null, seen: {} });
 
-const initialState = (): PersistedState => ({
-  version: VERSION,
-  cases: buildSeedCases(),
-  nextCaseNumber: SEED_NEXT_CASE_NUMBER,
-  userId: null,
-  screen: 'overview',
-  caseId: null,
-  studentCaseId: null,
-});
-
-const load = (): PersistedState => {
+const load = (): State => {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as PersistedState;
-      if (parsed.version === VERSION && Array.isArray(parsed.cases)) return parsed;
-    }
+    const s = JSON.parse(localStorage.getItem(KEY) || 'null') as State | null;
+    if (s && s.version === VERSION && Array.isArray(s.cases)) return s;
   } catch {
-    /* storage unavailable — fall back to in-memory demo */
+    /* storage unavailable: run in memory */
   }
-  return initialState();
+  return fresh();
 };
 
-export const homeFor = (role: Role): Screen =>
-  role === 'student' ? 'student-home' : role === 'coordinator' ? 'overview' : 'dept-tasks';
+const ev = (title: string, detail: string, actor: string, kind: TimelineEvent['kind'], visibility: TimelineEvent['visibility'] = 'student'): TimelineEvent => ({
+  id: uid('ev'),
+  date: nowIso(),
+  title,
+  detail,
+  actor,
+  kind,
+  visibility,
+});
 
-const event = (
-  title: string,
-  detail: string,
-  actor: string,
-  kind: TimelineEvent['kind'],
-  visibility: TimelineEvent['visibility'] = 'student',
-): TimelineEvent => ({ id: uid('ev'), date: nowIso(), title, detail, actor, kind, visibility });
+const DEMO_STUDENTS = [
+  { name: 'Meher Kaur', course: 'B.Sc Biology', year: 'First Year', cats: ['Accommodation and campus support'] as Category[], text: 'My hostel roommate situation is making it hard to study.' },
+  { name: 'Aditya Rao', course: 'B.Com', year: 'Third Year', cats: ['Financial assistance'] as Category[], text: 'I lost my part-time job and might not cover next month’s fees.' },
+  { name: 'Sara Thomas', course: 'B.A. History', year: 'Second Year', cats: ['Academic difficulties', 'Emotional wellbeing'] as Category[], text: 'I failed a midterm and I’m feeling overwhelmed.' },
+  { name: 'Nikhil Jain', course: 'B.Tech Civil', year: 'First Year', cats: ['Health-related assistance'] as Category[], text: 'I have a back injury and can’t sit through long labs.' },
+];
 
 function useStoreValue() {
-  const [state, setState] = useState<PersistedState>(load);
+  const [state, setState] = useState<State>(load);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [demoStep, setDemoStep] = useState<number | null>(null);
-  const [flash, setFlash] = useState<string | null>(null); // id of a recently changed item, for highlight
-  const [caseTab, setCaseTab] = useState<CaseTab>('overview');
+  const [celebrate, setCelebrate] = useState(0);
+  const [flash, setFlash] = useState<string | null>(null);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(KEY, JSON.stringify(state));
     } catch {
       /* ignore */
     }
   }, [state]);
 
-  // keep multiple browser tabs (e.g. student + coordinator side by side) in sync
+  // keep two open tabs (e.g. student + coordinator) in sync
   useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key !== STORAGE_KEY || !e.newValue) return;
+    const on = (e: StorageEvent) => {
+      if (e.key !== KEY || !e.newValue) return;
       try {
-        const incoming = JSON.parse(e.newValue) as PersistedState;
-        setState((s) => ({ ...s, cases: incoming.cases, nextCaseNumber: incoming.nextCaseNumber }));
+        const s = JSON.parse(e.newValue) as State;
+        setState((p) => ({ ...p, cases: s.cases, next: s.next }));
       } catch {
         /* ignore */
       }
     };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener('storage', on);
+    return () => window.removeEventListener('storage', on);
   }, []);
 
-  const toast = useCallback((text: string, tone: Toast['tone'] = 'success') => {
+  const toast = useCallback((text: string, tone: Toast['tone'] = 'ok') => {
     const id = uid('t');
-    setToasts((t) => [...t, { id, text, tone }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3800);
+    setToasts((t) => [...t.slice(-2), { id, text, tone }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
   }, []);
 
   const user = state.userId ? userById(state.userId) ?? null : null;
-  const actorName = user?.name ?? 'System';
+  const me = user?.name ?? 'Staff';
 
-  const mutateCase = useCallback((caseId: string, fn: (c: SupportCase) => void) => {
+  const edit = useCallback((id: string, fn: (c: SupportCase) => void) => {
     setState((s) => ({
       ...s,
       cases: s.cases.map((c) => {
-        if (c.id !== caseId) return c;
-        const draft = structuredClone(c);
-        fn(draft);
-        draft.updatedAt = nowIso();
-        return draft;
+        if (c.id !== id) return c;
+        const d = structuredClone(c);
+        fn(d);
+        d.updatedAt = nowIso();
+        return d;
       }),
     }));
+    setFlash(id);
   }, []);
 
-  /* ---------------- navigation & session ---------------- */
-  const navigate = useCallback((screen: Screen, caseId?: string | null, tab?: CaseTab) => {
-    if (screen === 'case') setCaseTab(tab ?? 'overview');
-    setState((s) => ({ ...s, screen, caseId: caseId === undefined ? s.caseId : caseId }));
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
-
-  const login = useCallback((userId: string, screen?: Screen, caseId?: string | null, tab?: CaseTab) => {
-    const u = userById(userId);
-    if (!u) return;
-    if (tab) setCaseTab(tab);
-    setState((s) => ({ ...s, userId, screen: screen ?? homeFor(u.role), caseId: caseId === undefined ? s.caseId : caseId }));
-    window.scrollTo({ top: 0 });
-  }, []);
-
-  const logout = useCallback(() => setState((s) => ({ ...s, userId: null })), []);
-
-  const setStudentCase = useCallback((id: string) => setState((s) => ({ ...s, studentCaseId: id })), []);
-
-  const resetDemo = useCallback(() => {
-    const fresh = initialState();
-    setState((s) => ({ ...fresh, userId: s.userId, screen: s.userId ? homeFor(userById(s.userId)!.role) : fresh.screen }));
-    toast('Demo reset — all data restored to the original scenario.', 'info');
+  const login = useCallback((userId: string | null) => setState((s) => ({ ...s, userId })), []);
+  const markSeen = useCallback(() => setState((s) => (s.userId ? { ...s, seen: { ...s.seen, [s.userId]: nowIso() } } : s)), []);
+  const reset = useCallback(() => {
+    setState((s) => ({ ...fresh(), userId: s.userId }));
+    toast('Demo reset');
   }, [toast]);
 
-  /* ---------------- STEP 1: student submits ---------------- */
+  /* ---------- student ---------- */
   const submitRequest = useCallback(
-    (r: NewRequest): string => {
-      const id = caseIdFor(state.nextCaseNumber);
-      const now = nowIso();
-      const multi = r.categories.length > 1 || r.categories.includes('Multiple or interconnected issues');
-      const suggested: Priority = r.urgency === 'Urgent (today)' ? 'High' : multi ? 'High' : 'Standard';
-      const c: SupportCase = {
-        id,
-        studentId: r.studentId,
-        studentName: r.studentName,
-        course: r.course,
-        year: r.year,
-        email: `${r.studentName.toLowerCase().replace(/[^a-z ]/g, '').replace(/ /g, '.')}@student.demo-university.edu`,
-        categories: r.categories,
-        concerns: [],
-        description: r.description,
-        urgency: r.urgency,
-        priority: suggested,
-        status: 'New',
-        coordinator: 'u-ananya',
-        contactMethod: r.contactMethod,
-        privateConversation: r.privateConversation,
-        consent: {
-          given: r.consent,
-          date: now,
-          scope: 'Share relevant information with assigned departments on a need-to-know basis.',
-        },
-        createdAt: now,
-        updatedAt: now,
-        assessed: false,
-        planReady: false,
-        team: ['Coordinator'],
-        actions: [],
-        followUps: [],
-        timeline: [
-          event('Support request submitted', `You asked for help with: ${r.categories.join(', ')}.`, r.studentName, 'submitted'),
-          event('Coordinator assigned', 'Ananya Mehta (duty coordinator) will look after your whole support journey.', 'OneThread', 'assigned'),
-          event(
-            'Auto-triage suggestion',
-            `Suggested priority ${suggested} from urgency "${r.urgency}" and ${r.categories.length} categor${r.categories.length > 1 ? 'ies' : 'y'}. Coordinator must confirm.`,
-            'OneThread',
-            'note',
-            'staff',
-          ),
-        ],
-        notes: [],
-      };
-      setState((s) => ({ ...s, cases: [c, ...s.cases], nextCaseNumber: s.nextCaseNumber + 1, studentCaseId: id }));
-      setFlash(id);
-      return id;
+    (r: NewRequest, who = { name: 'Rahul Sharma', course: 'B.Com', year: 'Second Year', studentId: 'STU-24-BC-0417' }) => {
+      let id = '';
+      setState((s) => {
+        id = caseIdFor(s.next);
+        const multi = r.categories.length > 1;
+        const c: SupportCase = {
+          id,
+          studentId: who.studentId,
+          studentName: who.name,
+          course: who.course,
+          year: who.year,
+          email: `${who.name.toLowerCase().replace(/ /g, '.')}@student.demo-university.edu`,
+          categories: r.categories,
+          concerns: [],
+          description: r.description,
+          urgency: r.urgency,
+          priority: r.urgency === 'Urgent (today)' || multi ? 'High' : 'Standard',
+          status: 'New',
+          coordinator: 'u-ananya',
+          contactMethod: r.contactMethod,
+          privateConversation: r.privateConversation,
+          consent: { given: true, date: nowIso(), scope: 'Share with assigned departments on a need-to-know basis.' },
+          createdAt: nowIso(),
+          updatedAt: nowIso(),
+          assessed: false,
+          planReady: false,
+          team: ['Coordinator'],
+          actions: [],
+          followUps: [],
+          timeline: [
+            ev('Request sent', 'Your request reached the support team.', who.name, 'submitted'),
+            ev('Ananya is your coordinator', 'She’ll look after everything from here.', 'OneThread', 'assigned'),
+          ],
+          notes: [],
+        };
+        return { ...s, cases: [c, ...s.cases], next: s.next + 1 };
+      });
+      setTimeout(() => setFlash(id), 0);
+      return caseIdFor(state.next);
     },
-    [state.nextCaseNumber],
+    [state.next],
   );
 
-  /* ---------------- STEP 4–5: assessment & team ---------------- */
-  const assessCase = useCallback(
-    (caseId: string, p: { priority: Priority; concerns: string[]; team: Department[]; note?: string }) => {
-      mutateCase(caseId, (c) => {
-        const prev = c.priority;
-        c.priority = p.priority;
-        c.concerns = p.concerns;
-        const added = p.team.filter((d) => !c.team.includes(d));
-        c.team = Array.from(new Set<Department>(['Coordinator', ...p.team]));
-        if (!c.assessed) {
-          c.assessed = true;
-          c.timeline.push(event('Needs assessed', 'Your coordinator has reviewed your needs and is preparing your support plan.', actorName, 'assessed'));
-        }
-        if (c.status === 'New') c.status = 'Under Assessment';
-        if (prev !== p.priority || !c.timeline.some((t) => t.title.startsWith('Priority set')))
-          c.timeline.push(event(`Priority set: ${p.priority}`, p.note || 'Priority confirmed after assessment.', actorName, 'assessed', 'staff'));
-        if (added.length)
-          c.timeline.push(event('Departments added to the case team', added.join(', '), actorName, 'assigned', 'staff'));
-        if (p.priority === 'Critical') {
-          c.timeline.push(
-            event('Escalated — critical pathway', 'Immediate escalation to qualified professionals. Not waiting for the weekly case meeting.', actorName, 'escalation', 'staff'),
-          );
-        }
-      });
-      setFlash(caseId);
-      toast(p.priority === 'Critical' ? 'Critical pathway activated — escalate immediately.' : 'Assessment saved.', p.priority === 'Critical' ? 'warn' : 'success');
-    },
-    [mutateCase, actorName, toast],
-  );
+  const simulateRequest = useCallback(() => {
+    const p = DEMO_STUDENTS[state.next % DEMO_STUDENTS.length];
+    submitRequest(
+      { categories: p.cats, description: p.text, urgency: 'Soon (this week)', contactMethod: 'Email', privateConversation: false },
+      { name: p.name, course: p.course, year: p.year, studentId: `STU-DEMO-${state.next}` },
+    );
+    toast(`New request from ${p.name}`);
+  }, [state.next, submitRequest, toast]);
 
-  const publishPlan = useCallback(
-    (caseId: string) => {
-      mutateCase(caseId, (c) => {
-        c.planReady = true;
-        if (c.status === 'New' || c.status === 'Under Assessment') c.status = 'In Progress';
-        const depts = Array.from(new Set(c.actions.map((a) => a.department))).filter((d) => d !== 'Coordinator');
-        c.timeline.push(
-          event('Joint support plan prepared', `${depts.join(', ') || 'Your coordinator'} ${depts.length > 1 ? 'each have' : 'has'} agreed actions on one shared plan.`, actorName, 'plan'),
-        );
+  const submitFeedback = useCallback(
+    (id: string, f: Omit<Feedback, 'date'>) => {
+      edit(id, (c) => {
+        c.feedback = { ...f, date: nowIso() };
+        if (c.status !== 'Closed') c.status = 'Awaiting Review';
+        c.timeline.push(ev('Feedback sent', 'Thanks! Your coordinator will review it.', c.studentName, 'feedback'));
       });
-      toast('Support plan shared with the case team. Departments can now see their actions.');
+      toast('Thanks for your feedback');
     },
-    [mutateCase, actorName, toast],
-  );
-
-  /* ---------------- STEP 5–7: actions ---------------- */
-  const addAction = useCallback(
-    (caseId: string, a: Omit<SupportAction, 'id' | 'updatedAt'>) => {
-      const id = uid('act');
-      mutateCase(caseId, (c) => {
-        c.actions.push({ ...a, id, updatedAt: nowIso() });
-        if (!c.team.includes(a.department)) c.team.push(a.department);
-        c.timeline.push(event(`Action assigned to ${a.department}`, `${a.description} — ${userName(a.owner)}, due ${fmtDate(a.dueDate)}`, actorName, 'action', 'staff'));
-      });
-      setFlash(id);
-      toast(`Action assigned to ${a.department} (${userName(a.owner)}).`);
-    },
-    [mutateCase, actorName, toast],
-  );
-
-  const updateAction = useCallback(
-    (caseId: string, actionId: string, patch: Partial<SupportAction>, opts?: { silent?: boolean }) => {
-      let allDone = false;
-      mutateCase(caseId, (c) => {
-        const a = c.actions.find((x) => x.id === actionId);
-        if (!a) return;
-        const before = a.status;
-        Object.assign(a, patch, { updatedAt: nowIso() });
-        if (patch.status && patch.status !== before) {
-          if (patch.status === 'Completed') a.completedAt = nowIso();
-          c.timeline.push(event(`${a.department}: ${a.description}`, `Status changed ${before} → ${patch.status}`, actorName, 'action', 'staff'));
-          if (patch.status === 'Completed' && a.department !== 'Coordinator')
-            c.timeline.push(event(`${a.department} completed an action`, a.studentFacing, actorName, 'action', 'student'));
-          if (patch.status === 'In Progress' && before === 'Not Started' && a.department !== 'Coordinator')
-            c.timeline.push(event(`${a.department} started work`, a.studentFacing, actorName, 'action', 'student'));
-        }
-        if (patch.dueDate && !patch.status)
-          c.timeline.push(event('Due date changed', `${a.description} → ${fmtDate(patch.dueDate)}`, actorName, 'action', 'staff'));
-        allDone = c.actions.length > 0 && c.actions.every((x) => x.status === 'Completed');
-      });
-      setFlash(actionId);
-      if (!opts?.silent) {
-        if (patch.status === 'Completed')
-          toast(allDone ? 'Action completed. All actions done — case stays open until a closure review.' : 'Action marked complete. Coordinator view updated.');
-        else if (patch.status) toast(`Status updated to "${patch.status}".`);
-        else toast('Action updated.');
-      }
-    },
-    [mutateCase, actorName, toast],
-  );
-
-  const removeAction = useCallback(
-    (caseId: string, actionId: string) => {
-      mutateCase(caseId, (c) => {
-        c.actions = c.actions.filter((a) => a.id !== actionId);
-      });
-      toast('Action removed.', 'info');
-    },
-    [mutateCase, toast],
-  );
-
-  const escalateAction = useCallback(
-    (caseId: string, actionId: string, reason: string) => {
-      mutateCase(caseId, (c) => {
-        const a = c.actions.find((x) => x.id === actionId);
-        if (!a) return;
-        a.escalated = true;
-        a.priority = a.priority === 'Standard' ? 'High' : a.priority;
-        c.timeline.push(event(`Delay escalated: ${a.department}`, `${a.description}. ${reason}`, actorName, 'escalation', 'staff'));
-        c.notes.push({ id: uid('note'), date: nowIso(), author: userByIdSafe(actorName), restrictedTo: 'Case team', text: `Escalated delay on "${a.description}" to ${a.department} lead. ${reason}` });
-      });
-      toast('Delay escalated to the department lead.', 'warn');
-    },
-    [mutateCase, actorName, toast],
-  );
-
-  /* ---------------- STEP 9: follow-ups ---------------- */
-  const scheduleFollowUp = useCallback(
-    (caseId: string, f: Omit<FollowUp, 'id' | 'status' | 'createdBy'>) => {
-      mutateCase(caseId, (c) => {
-        c.followUps.push({ ...f, id: uid('fu'), status: 'Scheduled', createdBy: state.userId ?? 'u-ananya' });
-        c.timeline.push(event('Follow-up scheduled', `${f.mode} with your coordinator on ${fmtDate(f.date)} — ${f.purpose}`, actorName, 'followup'));
-        const sched = c.actions.find((a) => a.department === 'Coordinator' && /follow-up/i.test(a.description) && a.status !== 'Completed');
-        if (sched) {
-          sched.status = 'Completed';
-          sched.completedAt = nowIso();
-          sched.updatedAt = nowIso();
-        }
-        if (c.actions.filter((a) => a.department !== 'Coordinator').every((a) => a.status === 'Completed') && c.status === 'In Progress')
-          c.status = 'Awaiting Follow-up';
-      });
-      toast('Follow-up scheduled. The student can now see it in their portal.');
-    },
-    [mutateCase, actorName, toast, state.userId],
-  );
-
-  const updateFollowUp = useCallback(
-    (caseId: string, fuId: string, patch: Partial<FollowUp>, kind: 'outcome' | 'reschedule' | 'missed') => {
-      mutateCase(caseId, (c) => {
-        const f = c.followUps.find((x) => x.id === fuId);
-        if (!f) return;
-        Object.assign(f, patch);
-        if (kind === 'outcome') c.timeline.push(event('Coordinator check-in completed', 'Your coordinator recorded how things are going.', actorName, 'followup'));
-        if (kind === 'reschedule') c.timeline.push(event('Follow-up rescheduled', `New date: ${fmtDate(patch.date)}`, actorName, 'followup'));
-        if (kind === 'missed') c.timeline.push(event('Follow-up missed', 'Coordinator to re-contact student.', actorName, 'followup', 'staff'));
-        if (kind === 'outcome' && c.status === 'Awaiting Follow-up') c.status = 'In Progress';
-      });
-      toast(kind === 'reschedule' ? 'Follow-up rescheduled.' : kind === 'missed' ? 'Marked as missed — re-contact the student.' : 'Outcome recorded.', kind === 'missed' ? 'warn' : 'success');
-    },
-    [mutateCase, actorName, toast],
-  );
-
-  /* ---------------- notes, feedback, messages ---------------- */
-  const addNote = useCallback(
-    (caseId: string, text: string, restrictedTo: InternalNote['restrictedTo']) => {
-      mutateCase(caseId, (c) => {
-        c.notes.push({ id: uid('note'), date: nowIso(), author: state.userId ?? 'u-ananya', text, restrictedTo });
-      });
-      toast('Internal note added (not visible to the student).');
-    },
-    [mutateCase, toast, state.userId],
+    [edit, toast],
   );
 
   const requestUpdate = useCallback(
-    (caseId: string, message: string) => {
-      mutateCase(caseId, (c) => {
+    (id: string) => {
+      edit(id, (c) => {
         c.updateRequested = nowIso();
-        c.timeline.push(event('You asked for an update', message || 'Update requested.', c.studentName, 'message'));
+        c.timeline.push(ev('You asked for an update', 'Your coordinator has been notified.', c.studentName, 'message'));
       });
-      toast('Your message has been added to your case for your coordinator.');
+      toast('Ananya has been notified');
     },
-    [mutateCase, toast],
+    [edit, toast],
   );
 
-  const submitFeedback = useCallback(
-    (caseId: string, f: Omit<Feedback, 'date'>) => {
-      mutateCase(caseId, (c) => {
-        c.feedback = { ...f, date: nowIso() };
-        c.timeline.push(event('Feedback received', 'Thank you for telling us how the support worked for you.', c.studentName, 'feedback'));
-        const col = c.actions.find((a) => a.department === 'Coordinator' && /feedback/i.test(a.description));
-        if (col) {
-          col.status = 'Completed';
-          col.completedAt = nowIso();
+  /* ---------- coordinator ---------- */
+  const review = useCallback(
+    (id: string) =>
+      edit(id, (c) => {
+        if (c.assessed) return;
+        c.assessed = true;
+        if (c.status === 'New') c.status = 'Under Assessment';
+        c.timeline.push(ev('Needs reviewed', 'Your coordinator is putting a plan together.', me, 'assessed'));
+      }),
+    [edit, me],
+  );
+
+  const setPriority = useCallback(
+    (id: string, p: Priority) => {
+      edit(id, (c) => {
+        c.priority = p;
+        if (!c.assessed) {
+          c.assessed = true;
+          c.status = 'Under Assessment';
+          c.timeline.push(ev('Needs reviewed', 'Your coordinator is putting a plan together.', me, 'assessed'));
         }
-        if (c.status !== 'Closed') c.status = 'Awaiting Review';
+        c.timeline.push(ev(`Priority: ${p}`, p === 'Critical' ? 'Escalated to qualified professionals immediately.' : 'Priority confirmed.', me, p === 'Critical' ? 'escalation' : 'assessed', 'staff'));
       });
-      setFlash(caseId);
-      toast('Feedback submitted. Your coordinator will review it before anything is closed.');
+      if (p === 'Critical') toast('Critical: escalate to the on-call counsellor now', 'warn');
     },
-    [mutateCase, toast],
+    [edit, me, toast],
   );
 
-  /* ---------------- STEP 12: closure review ---------------- */
-  const closureReview = useCallback(
-    (caseId: string, r: Omit<ClosureReview, 'date' | 'reviewer'>) => {
-      mutateCase(caseId, (c) => {
-        c.closure = { ...r, date: nowIso(), reviewer: state.userId ?? 'u-ananya' };
-        if (r.outcome === 'Closed') {
-          c.status = 'Closed';
-          c.actions.forEach((a) => {
-            if (a.department === 'Coordinator' && a.status !== 'Completed') {
-              a.status = 'Completed';
-              a.completedAt = nowIso();
-            }
-          });
-          c.timeline.push(event('Case closed after review', 'Your coordinator confirmed your needs were met. You can reach out again any time.', actorName, 'closure'));
+  const toggleDept = useCallback(
+    (id: string, d: Department) => {
+      edit(id, (c) => {
+        if (!c.assessed) {
+          c.assessed = true;
+          if (c.status === 'New') c.status = 'Under Assessment';
+          c.timeline.push(ev('Needs reviewed', 'Your coordinator is putting a plan together.', me, 'assessed'));
+        }
+        const has = c.team.includes(d);
+        if (has) {
+          if (c.actions.some((a) => a.department === d && a.status !== 'Not Started')) return;
+          c.team = c.team.filter((x) => x !== d);
+          c.actions = c.actions.filter((a) => a.department !== d);
         } else {
-          c.status = 'In Progress';
-          c.timeline.push(event('Support continues', 'Your coordinator reviewed your case and is keeping it open so remaining needs are addressed.', actorName, 'closure'));
-          c.timeline.push(event('Closure review: kept open', r.summary, actorName, 'closure', 'staff'));
+          c.team.push(d);
+          ACTION_TEMPLATES[d].slice(0, 2).forEach((t, i) =>
+            c.actions.push({
+              id: uid('act'),
+              department: d,
+              owner: DEPT_DEFAULT_OWNER[d],
+              description: t.description,
+              studentFacing: t.studentFacing,
+              dueDate: dayOffset(3 + i * 4),
+              priority: c.priority,
+              status: 'Not Started',
+              notes: '',
+              updatedAt: nowIso(),
+            }),
+          );
         }
       });
-      toast(r.outcome === 'Closed' ? 'Case closed after review.' : 'Case kept open — unresolved needs remain.', r.outcome === 'Closed' ? 'success' : 'info');
     },
-    [mutateCase, actorName, toast, state.userId],
+    [edit, me],
   );
 
-  const reopenCase = useCallback(
-    (caseId: string) => {
-      mutateCase(caseId, (c) => {
+  const addTask = useCallback(
+    (id: string, d: Department, text: string) =>
+      edit(id, (c) => {
+        if (!c.team.includes(d)) c.team.push(d);
+        c.actions.push({
+          id: uid('act'),
+          department: d,
+          owner: DEPT_DEFAULT_OWNER[d],
+          description: text,
+          studentFacing: text,
+          dueDate: dayOffset(5),
+          priority: c.priority,
+          status: 'Not Started',
+          notes: '',
+          updatedAt: nowIso(),
+        });
+      }),
+    [edit],
+  );
+
+  const removeTask = useCallback((id: string, actionId: string) => edit(id, (c) => void (c.actions = c.actions.filter((a) => a.id !== actionId))), [edit]);
+
+  const sharePlan = useCallback(
+    (id: string) => {
+      edit(id, (c) => {
+        c.planReady = true;
         c.status = 'In Progress';
-        c.timeline.push(event('Case reopened', 'Your coordinator reopened your case.', actorName, 'closure'));
+        const depts = Array.from(new Set(tasksOf(c).map((a) => a.department)));
+        c.timeline.push(ev('Your plan is ready', `${depts.join(', ')} ${depts.length > 1 ? 'are' : 'is'} now working on it.`, me, 'plan'));
       });
-      toast('Case reopened.', 'info');
+      toast('Plan sent to the team');
     },
-    [mutateCase, actorName, toast],
+    [edit, me, toast],
   );
 
-  const setCaseCoordinator = useCallback(
-    (caseId: string, coordId: string) => {
-      mutateCase(caseId, (c) => {
-        c.coordinator = coordId;
-        c.timeline.push(event('Coordinator assigned', `${userName(coordId)} is now your coordinator.`, actorName, 'assigned'));
+  const toggleTask = useCallback(
+    (id: string, actionId: string) => {
+      let done = false;
+      edit(id, (c) => {
+        const a = c.actions.find((x) => x.id === actionId);
+        if (!a) return;
+        const before = a.status;
+        a.status = a.status === 'Completed' ? 'In Progress' : 'Completed';
+        a.updatedAt = nowIso();
+        done = a.status === 'Completed';
+        if (done) {
+          a.completedAt = nowIso();
+          c.timeline.push(ev(`${a.department} finished a step`, a.studentFacing, me, 'action'));
+        } else if (before === 'Completed') c.timeline.push(ev(`${a.department} reopened a task`, a.description, me, 'action', 'staff'));
       });
-      toast(`Coordinator set to ${userName(coordId)}.`);
+      setFlash(actionId);
+      toast(done ? 'Task done. The coordinator can see it now.' : 'Task reopened');
     },
-    [mutateCase, actorName, toast],
+    [edit, me, toast],
   );
+
+  const startTask = useCallback(
+    (id: string, actionId: string) =>
+      edit(id, (c) => {
+        const a = c.actions.find((x) => x.id === actionId);
+        if (!a || a.status !== 'Not Started') return;
+        a.status = 'In Progress';
+        a.updatedAt = nowIso();
+        c.timeline.push(ev(`${a.department} started work`, a.studentFacing, me, 'action'));
+      }),
+    [edit, me],
+  );
+
+  const scheduleCheckIn = useCallback(
+    (id: string, date: string, mode: FollowUp['mode']) => {
+      edit(id, (c) => {
+        c.followUps.push({ id: uid('fu'), date, mode, purpose: 'See how things are going', status: 'Scheduled', createdBy: state.userId ?? 'u-ananya' });
+        if (tasksOf(c).every((a) => a.status === 'Completed') && c.status === 'In Progress') c.status = 'Awaiting Follow-up';
+        c.timeline.push(ev('Check-in booked', `${mode} on ${fmtDate(date)}`, me, 'followup'));
+      });
+      toast('Check-in booked. Rahul can see it.');
+    },
+    [edit, me, toast, state.userId],
+  );
+
+  const completeCheckIn = useCallback(
+    (id: string, fuId: string) => {
+      edit(id, (c) => {
+        const f = c.followUps.find((x) => x.id === fuId);
+        if (!f) return;
+        f.status = 'Completed';
+        f.outcome = 'Check-in held';
+        if (c.status === 'In Progress') c.status = 'Awaiting Follow-up';
+        c.timeline.push(ev('Check-in done', 'Your coordinator checked how things are going.', me, 'followup'));
+      });
+      toast('Check-in marked done');
+    },
+    [edit, me, toast],
+  );
+
+  const closeCase = useCallback(
+    (id: string) => {
+      edit(id, (c) => {
+        c.status = 'Closed';
+        c.closure = { date: nowIso(), reviewer: state.userId ?? 'u-ananya', outcome: 'Closed', summary: 'Needs met after review.' };
+        c.timeline.push(ev('All done', 'Your case was closed after a final review. You can ask for help again anytime.', me, 'closure'));
+      });
+      setCelebrate((n) => n + 1);
+      toast('Case closed after review');
+    },
+    [edit, me, toast, state.userId],
+  );
+
+  const reopen = useCallback(
+    (id: string) =>
+      edit(id, (c) => {
+        c.status = 'In Progress';
+        c.timeline.push(ev('Case reopened', 'Your coordinator reopened your case.', me, 'closure'));
+      }),
+    [edit, me],
+  );
+
+  const setStatus = useCallback((id: string, status: SupportCase['status']) => edit(id, (c) => void (c.status = status)), [edit]);
 
   return {
     ...state,
+    setStatus,
     user,
     toasts,
     toast,
     flash,
-    demoStep,
-    setDemoStep,
-    caseTab,
-    setCaseTab,
-    navigate,
+    celebrate,
     login,
-    logout,
-    setStudentCase,
-    resetDemo,
+    markSeen,
+    reset,
     submitRequest,
-    assessCase,
-    publishPlan,
-    addAction,
-    updateAction,
-    removeAction,
-    escalateAction,
-    scheduleFollowUp,
-    updateFollowUp,
-    addNote,
-    requestUpdate,
+    simulateRequest,
     submitFeedback,
-    closureReview,
-    reopenCase,
-    setCaseCoordinator,
+    requestUpdate,
+    review,
+    setPriority,
+    toggleDept,
+    addTask,
+    removeTask,
+    sharePlan,
+    toggleTask,
+    startTask,
+    scheduleCheckIn,
+    completeCheckIn,
+    closeCase,
+    reopen,
   };
 }
-
-// map an actor display-name back to a user id for notes (fallback to coordinator)
-const userByIdSafe = (name: string) => {
-  const map: Record<string, string> = { 'Ananya Mehta': 'u-ananya', 'Vikram Rao': 'u-vikram' };
-  return map[name] ?? 'u-ananya';
-};
 
 export type Store = ReturnType<typeof useStoreValue>;
 const Ctx = createContext<Store | null>(null);
 
 export function AppStoreProvider({ children }: { children: ReactNode }) {
-  const value = useStoreValue();
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={useStoreValue()}>{children}</Ctx.Provider>;
 }
 
 export function useStore() {
   const s = useContext(Ctx);
   if (!s) throw new Error('useStore outside provider');
   return s;
-}
-
-export function useCase(id: string | null | undefined) {
-  const { cases } = useStore();
-  return cases.find((c) => c.id === id) ?? null;
 }

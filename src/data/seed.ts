@@ -200,7 +200,7 @@ const mini = (m: Mini): SupportCase => {
 
 export const buildSeedCases = (): SupportCase[] => {
   seq = 0;
-  return [
+  const all: SupportCase[] = [
     rahul(),
     mini({
       n: 2, name: 'Aisha Khan', course: 'B.Sc Computer Science', year: 'First Year', cats: ['Accommodation and campus support'],
@@ -293,6 +293,10 @@ export const buildSeedCases = (): SupportCase[] => {
       followUps: [fu(4, 'Confirm disbursement', 'Scheduled', 'Email check-in', undefined, 'u-vikram')],
     }),
   ];
+  // keep the demo board light: department tasks only, and a smaller caseload
+  return all
+    .filter((c) => !['OT-2026-011', 'OT-2026-012'].includes(c.id))
+    .map((c) => ({ ...c, actions: c.actions.filter((a) => a.department !== 'Coordinator') }));
 };
 
 export const SEED_NEXT_CASE_NUMBER = 13;

@@ -1,63 +1,55 @@
-# OneThread: Joined-Up Student Support
+# OneThread
 
-**One Student. One Coordinator. One Connected Team.**
-*No student should be left wondering what happens next.*
+**One student. One coordinator. One connected team.**
 
-OneThread is an interactive prototype for **Track 03: Joined-Up Case Management**. It is a student-centred support system that connects students, faculty mentors, counsellors, finance, student affairs and a single named **case coordinator** around one shared view of each student's support.
+OneThread is a student support prototype. A student asks for help once. A coordinator sees the whole picture. Faculty, Finance, Counselling and Student Affairs work from one shared plan, and the student can always see where things stand.
 
-> All people, cases and figures are **fictional demo data**. The app runs entirely in the browser: no backend, no database, no external APIs, no real authentication.
+All data is fictional and saved only in your browser.
 
-## Run it locally
-
-Requires Node.js 18+.
+## Run it
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open **http://localhost:5173**.
+Open http://localhost:5173
 
-Other scripts:
+## Three views
 
-| Command | What it does |
-|---|---|
-| `npm run build` | Production build to `dist/` (`npm run preview` serves it) |
-| `npm run build:single` | One self-contained offline HTML file at `dist-single/index.html`. Double-click it as a presentation backup. |
-| `npm run typecheck` | TypeScript check |
+| View | What you do |
+| --- | --- |
+| **Student** (Rahul Sharma) | Ask for help in 3 short steps, follow your progress, tell the team if the support is helping |
+| **Coordinator** (Ananya Mehta) | Drag cases across a board, choose who helps, send the plan, book check-ins, close cases |
+| **Department staff** | See only your own tasks and tick them off |
 
-## Demo portals
+Switch views at any time from the menu in the top right.
 
-On the welcome screen, click a role (no password), or use the **role switcher** in the top bar at any time:
+## What moves
 
-| Role | Person | Sees |
-|---|---|---|
-| Student | Rahul Sharma | Home, Request support, My journey, My team, Feedback |
-| Coordinator | Ananya Mehta | Overview, Case management, Department coordination, Follow-ups, Insights, Safeguarding |
-| Faculty Mentor | Dr. Arjun Verma | Only Faculty actions assigned to him |
-| Finance | Priya Singh | Only Finance actions |
-| Counsellor | Neha Kapoor | Only Counselling actions |
-| Student Affairs | Meera Iyer | Only Student Affairs actions |
+- Drag-and-drop case board with sensible rules (a case can't close until the work is done, the check-in is held and the student has given feedback)
+- Animated progress ring and counters
+- Live notification bell for every role
+- "Simulate request" drops a new case onto the board
+- Confetti when a case closes
+- Open two tabs (say, student and coordinator) and changes show up in both
 
-**START LIVE DEMO** (top bar or welcome screen) opens an 8-step guided presenter panel with talking points.
-**Reset** (top bar, sidebar or welcome screen) restores the original scenario.
+## Demo flow (2 minutes)
 
-All portals share one state, saved in `localStorage`. Open two tabs (e.g. student and coordinator side by side) and they stay in sync.
+1. **Student**: click *Ask for help*, then *Fill with an example*, and send it
+2. **Coordinator**: open the new card, pick departments, then *Send plan to the team*
+3. **Staff** (for example Dr. Arjun): tick off a task
+4. **Coordinator**: book a check-in and mark it done
+5. **Student**: answer *Is the support helping?*
+6. **Coordinator**: drag the case to *Closed* 🎉
 
-## Project structure
+*Reset demo* in the top-right menu brings back the starting data.
 
-```
-src/
-  App.tsx                    role-based screen routing
-  types.ts                   case, action, follow-up, feedback model
-  data/seed.ts               Rahul's case (OT-2026-001) + 11 fictional cases
-  data/users.ts              demo identities, departments, action templates
-  store/AppStore.tsx         shared state + every workflow action, localStorage persistence
-  lib/utils.ts, metrics.ts   dates, journey stages, dashboard metrics
-  components/                Layout, role switcher, DemoGuide, UI kit, case widgets
-  pages/student/             Dashboard, RequestSupport, Journey, Team, Feedback
-  pages/staff/               Overview, Cases, CaseDetail, Departments, FollowUps,
-                             Insights, Safeguarding, DeptTasks (department roles)
+## Build
+
+```bash
+npm run build          # dist/
+npm run build:single   # dist-single/index.html (one file, works offline)
 ```
 
-Stack: React 18, TypeScript, Vite, Tailwind CSS, Lucide icons, Recharts.
+Built with React, TypeScript, Tailwind CSS and Lucide icons.
