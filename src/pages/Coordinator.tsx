@@ -1,214 +1,407 @@
-import { useMemo, useRef, useState } from 'react';
-import { AlertTriangle, BellRing, FolderOpen, Inbox, Plus, Search, Siren } from 'lucide-react';
-import { closureChecks, columnOf, tasksOf, useStore, type Column } from '../store/AppStore';
-import { DEPT_META } from '../data/users';
-import { Avatar } from '../components/ui';
-import { Counter } from '../components/Fx';
-import { CaseDrawer } from './CaseDrawer';
-import { cx, daysFromToday, nextFollowUp, relDay } from '../lib/utils';
-import { SHORT } from './short';
-import type { SupportCase } from '../types';
+import { useMemo, useState } from 'react';
+import { closureChecks, tasksOf, useStore } from '../store/AppStore';
+import { DEPARTMENTS, DEPT_DEFAULT_OWNER, userById } from '../data/users';
+import type { Department, FollowUp, Priority, SupportCase } from '../types';
+import { cx, daysFromToday, fromInputDate, nextFollowUp, relDay, timeAgo, toInputDate, dayOffset } from '../lib/utils';
+import { Face, Footer, Section, Thread, Tick, firstName } from '../components/bits';
 
-const COLUMNS: { id: Column; label: string; dot: string }[] = [
-  { id: 'new', label: 'New', dot: '#3B82F6' },
-  { id: 'planning', label: 'Planning', dot: '#8B5CF6' },
-  { id: 'active', label: 'In progress', dot: '#246443' },
-  { id: 'followup', label: 'Check-in & review', dot: '#D97706' },
-  { id: 'closed', label: 'Closed', dot: '#94A3B8' },
-];
+const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+const lastMsg = (c: SupportCase) =>
+  c.timeline.filter((e) => e.kind === 'message').sort((a, b) => b.date.localeCompare(a.date))[0];
+const waitingOnMe = (c: SupportCase) => {
+  const m = lastMsg(c);
+  return !!m && m.actor === c.studentName && c.status !== 'Closed';
+};
+const overdue = (c: SupportCase) => tasksOf(c).some((a) => a.status !== 'Completed' && daysFromToday(a.dueDate) < 0);
+const checkInDue = (c: SupportCase) => {
+  const f = nextFollowUp(c);
+  return !!f && daysFromToday(f.date) <= 0;
+};
 
-const PRIO_DOT = { Critical: '#DC2626', High: '#F59E0B', Standard: '#CBD5E1' };
+/** One short line saying where a case is, and whether it needs attention. */
+function statusLine(c: SupportCase): { text: string; tone?: 'alert' | 'attn' } {
+  if (c.status === 'Closed') return { text: `Closed ${c.closure ? shortDate(c.closure.date) : ''}` };
+  if (c.priority === 'Critical') return { text: 'Critical: check in today', tone: 'alert' };
+  if (waitingOnMe(c)) return { text: 'Waiting for your reply', tone: 'attn' };
+  if (c.status === 'New') return { text: 'New request', tone: 'attn' };
+  if (c.status === 'Awaiting Review') return { text: 'Gave feedback, ready to review', tone: 'attn' };
+  if (checkInDue(c)) return { text: 'Check-in today', tone: 'attn' };
+  if (overdue(c)) return { text: 'A task is running late', tone: 'attn' };
+  if (!c.planReady) return { text: 'Plan not shared yet' };
+  const t = tasksOf(c);
+  const done = t.filter((a) => a.status === 'Completed').length;
+  const f = nextFollowUp(c);
+  if (done === t.length && f) return { text: `Check-in ${relDay(f.date).toLowerCase()}` };
+  return { text: `${done} of ${t.length} things done` };
+}
+
+/** Timeline titles are written for the student; reword them for staff. */
+const staffWords = (title: string, first: string) =>
+  ({
+    'Request sent': `${first} asked for help`,
+    'Support request submitted': `${first} asked for help`,
+    'Ananya is looking after you': 'Assigned to you',
+    'Coordinator assigned': 'Assigned to you',
+    'Needs reviewed': 'You read the request',
+    'Your plan is ready': 'Plan shared with the team',
+    'Feedback sent': `${first} said how it went`,
+    'All done': 'Case closed',
+  })[title] ?? title;
+
+const greeting = () => {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+};
+
+type Filter = 'needs' | 'open' | 'closed';
 
 export function Coordinator() {
   const s = useStore();
-  const [q, setQ] = useState('');
+  const me = s.user!;
   const [open, setOpen] = useState<string | null>(null);
-  const [over, setOver] = useState<Column | null>(null);
-  const [shake, setShake] = useState<string | null>(null);
-  const dragging = useRef<string | null>(null);
+  const [filter, setFilter] = useState<Filter>('needs');
+  const [q, setQ] = useState('');
 
-  const cases = useMemo(() => {
-    const qq = q.trim().toLowerCase();
-    const rank = { Critical: 0, High: 1, Standard: 2 };
-    return s.cases
-      .filter((c) => !qq || c.studentName.toLowerCase().includes(qq) || c.id.toLowerCase().includes(qq))
-      .sort((a, b) => rank[a.priority] - rank[b.priority] || b.updatedAt.localeCompare(a.updatedAt));
-  }, [s.cases, q]);
-
-  const live = s.cases.filter((c) => c.status !== 'Closed');
-  const due = live.filter((c) => c.followUps.some((f) => f.status === 'Scheduled' && daysFromToday(f.date) <= 0)).length;
-  const overdue = live.filter((c) => c.planReady).flatMap(tasksOf).filter((a) => a.status !== 'Completed' && daysFromToday(a.dueDate) < 0).length;
-  const critical = live.find((c) => c.priority === 'Critical');
-
-  const refuse = (c: SupportCase, msg: string) => {
-    s.toast(msg, 'warn');
-    setShake(c.id);
-    setTimeout(() => setShake(null), 800);
-    setOpen(c.id);
+  const mine = s.cases.filter((c) => c.coordinator === me.id);
+  const needs = mine.filter((c) => c.status !== 'Closed' && statusLine(c).tone);
+  const lists: Record<Filter, SupportCase[]> = {
+    needs,
+    open: mine.filter((c) => c.status !== 'Closed'),
+    closed: mine.filter((c) => c.status === 'Closed'),
   };
+  const rows = lists[filter]
+    .filter((c) => !q || `${c.studentName} ${c.description}`.toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => (a.priority === 'Critical' ? -1 : 0) - (b.priority === 'Critical' ? -1 : 0) || b.updatedAt.localeCompare(a.updatedAt));
 
-  const drop = (to: Column, id: string) => {
-    setOver(null);
-    const c = s.cases.find((x) => x.id === id);
-    if (!c || columnOf(c) === to) return;
-    if (to === 'new') return refuse(c, 'A case can’t go back to New');
-    if (to === 'planning') {
-      if (!c.assessed) s.review(c.id);
-      else s.setStatus(c.id, 'Under Assessment');
-      return;
-    }
-    if (to === 'active') {
-      if (!tasksOf(c).length) return refuse(c, 'Add a department first');
-      if (!c.planReady) s.sharePlan(c.id);
-      else s.setStatus(c.id, 'In Progress');
-      return;
-    }
-    if (to === 'followup') {
-      if (!c.planReady) return refuse(c, 'Share the plan first');
-      if (!c.followUps.length) return refuse(c, 'Book a check-in first');
-      return s.setStatus(c.id, c.feedback ? 'Awaiting Review' : 'Awaiting Follow-up');
-    }
-    if (to === 'closed') {
-      const missing = closureChecks(c).filter((k) => !k.ok);
-      if (missing.length) return refuse(c, `Not ready to close: ${missing[0].label.toLowerCase()} is missing`);
-      s.closeCase(c.id);
-    }
-  };
+  const current = open ? s.cases.find((c) => c.id === open) : null;
+  if (current) return <CaseView c={current} onBack={() => setOpen(null)} />;
 
-  const stats = [
-    { label: 'Open cases', value: live.length, icon: FolderOpen, tone: 'bg-navy/5 text-navy' },
-    { label: 'New requests', value: live.filter((c) => c.status === 'New').length, icon: Inbox, tone: 'bg-blue-50 text-blue-600' },
-    { label: 'Check-ins due', value: due, icon: BellRing, tone: 'bg-amber-50 text-amber-600' },
-    { label: 'Overdue tasks', value: overdue, icon: AlertTriangle, tone: 'bg-red-50 text-red-600' },
-  ];
+  const newCount = mine.filter((c) => c.status === 'New').length;
+  const replies = mine.filter(waitingOnMe).length;
+  const checkIns = mine.filter((c) => {
+    const f = nextFollowUp(c);
+    return f && daysFromToday(f.date) <= 7;
+  }).length;
+  const bits = [
+    newCount && `${newCount} new ${newCount === 1 ? 'request' : 'requests'}`,
+    replies && `${replies} ${replies === 1 ? 'student' : 'students'} waiting for a reply`,
+    checkIns && `${checkIns} ${checkIns === 1 ? 'check-in' : 'check-ins'} this week`,
+  ].filter(Boolean) as string[];
 
   return (
-    <div className="mx-auto max-w-[1400px] px-4 py-8 sm:px-6">
-      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-        <div>
-          <h1 className="font-display text-3xl font-bold tracking-tight text-navy">Good to see you, {s.user!.name.split(' ')[0]}</h1>
-          <p className="mt-1 text-slate-500">Drag a case to move it along. Click it to open.</p>
-        </div>
-        <div className="flex gap-2">
-          <div className="relative">
-            <Search size={16} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search students" className="h-11 w-56 rounded-full border border-slate-200 bg-white pl-10 pr-4 text-sm focus:border-forest focus:outline-none focus:ring-2 focus:ring-accent/40" />
-          </div>
-          <button onClick={s.simulateRequest} className="flex h-11 items-center gap-2 rounded-full border border-dashed border-slate-300 bg-white px-4 text-sm font-medium text-slate-600 hover:border-forest hover:text-forest" title="Add a sample incoming request">
-            <Plus size={16} /> Simulate request
-          </button>
-        </div>
-      </div>
+    <div className="mx-auto max-w-3xl px-5 pt-10">
+      <h1 className="text-[32px] leading-tight">
+        {greeting()}, {firstName(me.name)}.
+      </h1>
+      <p className="mt-2 text-[17px] text-muted">
+        {bits.length ? `You have ${bits.length > 1 ? `${bits.slice(0, -1).join(', ')} and ${bits[bits.length - 1]}` : bits[0]}.` : 'Nothing needs you right now. Enjoy the quiet.'}
+      </p>
 
-      <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {stats.map((k) => (
-          <div key={k.label} className="flex items-center gap-4 rounded-3xl bg-white p-5 shadow-card">
-            <div className={cx('grid h-11 w-11 place-items-center rounded-2xl', k.tone)}><k.icon size={20} /></div>
-            <div>
-              <div className="font-display text-3xl font-bold leading-none text-navy"><Counter value={k.value} /></div>
-              <div className="mt-1 text-sm text-slate-500">{k.label}</div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {critical && (
-        <button onClick={() => setOpen(critical.id)} className="mt-4 flex w-full items-center gap-3 rounded-2xl bg-red-600 px-5 py-3 text-left text-sm text-white shadow-lift hover:bg-red-700">
-          <Siren size={18} className="shrink-0" />
-          <span className="flex-1"><b>{critical.studentName}</b> is a critical case. Escalate today, don’t wait for the weekly meeting.</span>
-          <span className="font-semibold">Open →</span>
-        </button>
-      )}
-
-      <div className="no-scrollbar -mx-4 mt-6 flex gap-4 overflow-x-auto px-4 pb-4 sm:-mx-6 sm:px-6">
-        {COLUMNS.map((col) => {
-          const list = cases.filter((c) => columnOf(c) === col.id);
-          return (
-            <section
-              key={col.id}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setOver(col.id);
-              }}
-              onDragLeave={() => setOver((o) => (o === col.id ? null : o))}
-              onDrop={(e) => {
-                e.preventDefault();
-                const id = dragging.current || e.dataTransfer.getData('text/plain');
-                dragging.current = null;
-                drop(col.id, id);
-              }}
-              className={cx('flex w-[272px] shrink-0 flex-col rounded-3xl p-2.5 transition-colors xl:w-auto xl:min-w-0 xl:flex-1', over === col.id ? 'bg-accent/20 ring-2 ring-accent' : 'bg-slate-200/50')}
+      <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-b border-line">
+        <div className="flex gap-6" role="tablist">
+          {(
+            [
+              ['needs', 'Needs you'],
+              ['open', 'All open'],
+              ['closed', 'Closed'],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              role="tab"
+              aria-selected={filter === k}
+              onClick={() => setFilter(k)}
+              className={cx('-mb-px border-b-2 pb-2.5 text-sm transition', filter === k ? 'border-sage font-medium text-ink' : 'border-transparent text-muted hover:text-ink')}
             >
-              <div className="flex items-center gap-2 px-2 pb-3 pt-1.5">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ background: col.dot }} />
-                <span className="text-sm font-semibold text-navy">{col.label}</span>
-                <span className="ml-auto rounded-full bg-white px-2 text-xs font-semibold text-slate-500">{list.length}</span>
-              </div>
-              <div className="flex min-h-[120px] flex-col gap-2.5">
-                {list.map((c) => <CaseCard key={c.id} c={c} onOpen={() => setOpen(c.id)} shake={shake === c.id} onDrag={(on) => (dragging.current = on ? c.id : null)} />)}
-                {list.length === 0 && <div className="grid flex-1 place-items-center rounded-2xl border-2 border-dashed border-slate-300/70 py-8 text-xs text-slate-400">Drop here</div>}
-              </div>
-            </section>
+              {label} <span className="text-muted">{lists[k].length}</span>
+            </button>
+          ))}
+        </div>
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a student" aria-label="Find a student" className="mb-2 w-44 rounded-md border border-line bg-white px-3 py-1.5 text-sm focus:border-sage focus:outline-none" />
+      </div>
+
+      <ul className="mt-2">
+        {rows.map((c) => {
+          const st = statusLine(c);
+          return (
+            <li key={c.id} className={cx('-mx-3 rounded-lg', s.flash === c.id && 'animate-glow')}>
+              <button onClick={() => setOpen(c.id)} className="flex w-full gap-3.5 rounded-lg px-3 py-4 text-left transition hover:bg-white">
+                <Face name={c.studentName} size={38} color={c.priority === 'Critical' ? '#A8432A' : '#8A8378'} />
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <span className="font-medium">{c.studentName}</span>
+                    <span className={cx('text-sm', st.tone === 'alert' ? 'font-medium text-clay' : st.tone === 'attn' ? 'text-sage-deep' : 'text-muted')}>
+                      {st.tone === 'attn' && <span className="mr-1.5 inline-block h-1.5 w-1.5 -translate-y-px rounded-full bg-sage align-middle" />}
+                      {st.text}
+                    </span>
+                  </span>
+                  <span className="mt-0.5 line-clamp-1 text-sm text-muted">“{c.description}”</span>
+                  <span className="mt-0.5 block text-xs text-muted/80">
+                    {c.course}, {c.year.toLowerCase()} · updated {timeAgo(c.updatedAt)}
+                  </span>
+                </span>
+              </button>
+            </li>
           );
         })}
-      </div>
+        {rows.length === 0 && <li className="py-12 text-center text-muted">{q ? 'No one matches that name.' : filter === 'needs' ? 'You’re all caught up.' : 'Nothing here yet.'}</li>}
+      </ul>
 
-      <CaseDrawer id={open} onClose={() => setOpen(null)} />
+      <p className="mt-6 text-sm text-muted">
+        Showing your students only.{' '}
+        <button onClick={s.simulateRequest} className="link">
+          Add a sample request
+        </button>{' '}
+        to see a new one come in.
+      </p>
+      <Footer />
     </div>
   );
 }
 
-function CaseCard({ c, onOpen, shake, onDrag }: { c: SupportCase; onOpen: () => void; shake: boolean; onDrag: (on: boolean) => void }) {
+/* ------------------------------------------------------------------ */
+
+function CaseView({ c, onBack }: { c: SupportCase; onBack: () => void }) {
   const s = useStore();
+  const first = firstName(c.studentName);
   const t = tasksOf(c);
-  const done = t.filter((a) => a.status === 'Completed').length;
-  const fu = nextFollowUp(c);
-  const fuDue = fu && daysFromToday(fu.date) <= 0;
-  const depts = c.team.filter((d) => d !== 'Coordinator');
+  const checks = closureChecks(c);
+  const ready = checks.every((x) => x.ok);
+  const closed = c.status === 'Closed';
+  const [task, setTask] = useState('');
+  const [dept, setDept] = useState<Department>(c.team.find((d) => d !== 'Coordinator') ?? 'Faculty');
+  const [date, setDate] = useState(toInputDate(dayOffset(3)));
+  const [mode, setMode] = useState<FollowUp['mode']>('In person');
+
+  const history = useMemo(
+    () =>
+      c.timeline
+        .filter((e) => e.kind !== 'message')
+        .sort((a, b) => b.date.localeCompare(a.date))
+        .slice(0, 8),
+    [c.timeline],
+  );
+
   return (
-    <button
-      draggable
-      data-id={c.id}
-      onDragStart={(e) => {
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', c.id);
-        onDrag(true);
-      }}
-      onDragEnd={() => setTimeout(() => onDrag(false), 0)}
-      onClick={onOpen}
-      className={cx(
-        'group w-full cursor-grab rounded-2xl bg-white p-3.5 text-left shadow-card transition hover:-translate-y-0.5 hover:shadow-lift active:cursor-grabbing',
-        s.flash === c.id && 'ring-2 ring-accent',
-        shake && 'animate-shake ring-2 ring-red-400',
-        c.status === 'Closed' && 'opacity-70',
-      )}
-    >
-      <div className="flex items-start gap-2">
-        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: PRIO_DOT[c.priority] }} title={c.priority} />
-        <div className="min-w-0 flex-1">
-          <div className="truncate font-semibold text-navy">{c.studentName}</div>
-          <div className="truncate text-xs text-slate-500">{c.categories.map((x) => SHORT[x]).join(' · ')}</div>
-        </div>
-        {c.priority !== 'Standard' && <span className={cx('rounded-full px-2 py-0.5 text-[10px] font-semibold', c.priority === 'Critical' ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-700')}>{c.priority}</span>}
-      </div>
-      {t.length > 0 && (
-        <div className="mt-3 flex items-center gap-2">
-          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100">
-            <div className="h-full rounded-full bg-accent transition-all duration-500" style={{ width: `${(done / t.length) * 100}%` }} />
+    <div className="mx-auto max-w-5xl px-5 pt-8">
+      <button onClick={onBack} className="link text-sm">
+        ← All students
+      </button>
+
+      <div className="mt-5 grid gap-x-12 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div>
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h1 className="text-[32px] leading-tight">{c.studentName}</h1>
+              <p className="mt-1 text-muted">
+                {c.course}, {c.year.toLowerCase()} · asked for help {shortDate(c.createdAt)} · prefers {c.contactMethod.toLowerCase()}
+              </p>
+            </div>
+            <label className="flex items-center gap-2 text-sm text-muted">
+              Priority
+              <select
+                value={c.priority}
+                onChange={(e) => s.setPriority(c.id, e.target.value as Priority)}
+                disabled={closed}
+                className={cx('rounded-md border bg-white px-2.5 py-1.5 text-sm', c.priority === 'Critical' ? 'border-clay text-clay' : 'border-line text-ink')}
+              >
+                <option>Standard</option>
+                <option>High</option>
+                <option>Critical</option>
+              </select>
+            </label>
           </div>
-          <span className="text-[11px] text-slate-400">{done}/{t.length}</span>
+
+          {c.priority === 'Critical' && !closed && (
+            <p className="mt-5 animate-in rounded-md bg-clay-soft px-4 py-3 text-sm text-clay">
+              <b className="font-medium">Don’t wait for the weekly meeting.</b> Call the on-call counsellor today and check {first} is safe.
+            </p>
+          )}
+
+          <blockquote className="mt-6 border-l-2 border-sage pl-5 font-serif text-[19px] italic leading-relaxed text-ink/90">“{c.description}”</blockquote>
+          {c.privateConversation && <p className="mt-3 text-sm text-muted">{first} would like to talk privately before anything is shared.</p>}
+
+          <Section title="Who’s helping">
+            <div className="grid gap-1 sm:grid-cols-2">
+              {DEPARTMENTS.map((d) => {
+                const on = c.team.includes(d);
+                const locked = on && c.actions.some((a) => a.department === d && a.status !== 'Not Started');
+                const who = userById(DEPT_DEFAULT_OWNER[d])!;
+                return (
+                  <label key={d} className={cx('-mx-2 flex items-center gap-3 rounded-md px-2 py-2', locked || closed ? 'cursor-default' : 'cursor-pointer hover:bg-white')} title={locked ? 'Work has started, so this can’t be removed' : undefined}>
+                    <input type="checkbox" checked={on} disabled={locked || closed} onChange={() => s.toggleDept(c.id, d)} className="h-4 w-4 accent-sage" />
+                    <span>
+                      {who.name}
+                      <span className="block text-sm text-muted">{d === 'Faculty' ? 'Faculty mentor' : d}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </Section>
+
+          <Section title="The plan" aside={t.length ? `${t.filter((a) => a.status === 'Completed').length} of ${t.length} done` : undefined}>
+            {t.length === 0 ? (
+              <p className="text-muted">Tick someone above and their usual first steps will appear here. You can change them after.</p>
+            ) : (
+              <ul className="divide-y divide-line rounded-lg border border-line bg-white">
+                {t.map((a) => {
+                  const done = a.status === 'Completed';
+                  const late = !done && daysFromToday(a.dueDate) < 0;
+                  return (
+                    <li key={a.id} className={cx('flex items-start gap-3 px-4 py-3', s.flash === a.id && 'animate-glow')}>
+                      <button onClick={() => s.toggleTask(c.id, a.id)} disabled={closed} className="mt-0.5" aria-label={done ? `Mark “${a.description}” as not done` : `Mark “${a.description}” as done`}>
+                        <Tick done={done} current={a.status === 'In Progress'} />
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <p className={done ? 'text-muted line-through decoration-muted/40' : ''}>{a.description}</p>
+                        <p className="text-sm text-muted">
+                          {firstName(userById(a.owner)?.name ?? '')} ·{' '}
+                          {done ? 'done' : late ? <span className="text-clay">{-daysFromToday(a.dueDate)} days late</span> : `due ${shortDate(a.dueDate)}`}
+                          {a.status === 'In Progress' && ' · started'}
+                        </p>
+                      </div>
+                      {a.status === 'Not Started' && !closed && (
+                        <button onClick={() => s.removeTask(c.id, a.id)} className="text-sm text-muted hover:text-clay">
+                          Remove
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+                {!closed && (
+                  <li className="px-4 py-3">
+                    <form
+                      className="flex flex-wrap gap-2"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!task.trim()) return;
+                        s.addTask(c.id, dept, task.trim());
+                        setTask('');
+                      }}
+                    >
+                      <input value={task} onChange={(e) => setTask(e.target.value)} placeholder="Add something else…" aria-label="New task" className="min-w-0 flex-1 py-1.5 focus:outline-none" />
+                      <select value={dept} onChange={(e) => setDept(e.target.value as Department)} aria-label="Who will do it" className="rounded-md border border-line bg-white px-2 py-1.5 text-sm">
+                        {DEPARTMENTS.map((d) => (
+                          <option key={d} value={d}>
+                            {firstName(userById(DEPT_DEFAULT_OWNER[d])!.name)}
+                          </option>
+                        ))}
+                      </select>
+                      <button className="btn-quiet" disabled={!task.trim()}>
+                        Add
+                      </button>
+                    </form>
+                  </li>
+                )}
+              </ul>
+            )}
+            {!c.planReady && t.length > 0 && (
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-sage-soft px-4 py-3">
+                <p className="text-sm text-sage-deep">Nobody has seen this plan yet. When you share it, each person gets their part and {first} sees the whole thing.</p>
+                <button className="btn" onClick={() => s.sharePlan(c.id)}>
+                  Share the plan
+                </button>
+              </div>
+            )}
+          </Section>
+
+          <Section title="Check-ins">
+            {c.followUps.length > 0 && (
+              <ul className="mb-4 space-y-2">
+                {[...c.followUps]
+                  .sort((a, b) => a.date.localeCompare(b.date))
+                  .map((f) => (
+                    <li key={f.id} className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex items-center gap-3">
+                        <Tick done={f.status === 'Completed'} />
+                        <span>
+                          {new Date(f.date).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}, {f.mode.toLowerCase()}
+                          {f.outcome && f.status === 'Completed' && <span className="block text-sm text-muted">{f.outcome}</span>}
+                        </span>
+                      </span>
+                      {f.status === 'Scheduled' && !closed && (
+                        <button className="btn-quiet" onClick={() => s.completeCheckIn(c.id, f.id)}>
+                          It happened
+                        </button>
+                      )}
+                    </li>
+                  ))}
+              </ul>
+            )}
+            {!closed && (
+              <form
+                className="flex flex-wrap items-center gap-2 text-sm"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  s.scheduleCheckIn(c.id, fromInputDate(date, 14), mode);
+                }}
+              >
+                <span className="text-muted">Book one for</span>
+                <input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Check-in date" className="rounded-md border border-line bg-white px-2 py-1.5" />
+                <select value={mode} onChange={(e) => setMode(e.target.value as FollowUp['mode'])} aria-label="How" className="rounded-md border border-line bg-white px-2 py-1.5">
+                  {(['In person', 'Phone call', 'Video call', 'Email check-in'] as const).map((m) => (
+                    <option key={m}>{m}</option>
+                  ))}
+                </select>
+                <button className="btn-quiet">Book</button>
+              </form>
+            )}
+          </Section>
+
+          <Section title={closed ? 'Closed' : 'Before you close this'}>
+            {c.feedback && (
+              <p className="mb-4 rounded-lg border border-line bg-white px-4 py-3">
+                <span className="text-sm text-muted">{first} said the support was helping: </span>
+                <b className="font-medium">{c.feedback.supportReceived === 'Yes' ? 'yes' : c.feedback.supportReceived === 'Partly' ? 'a bit' : 'not really'}</b>
+                {(c.feedback.comments || c.feedback.unresolved) && <span className="mt-1 block font-serif italic">“{c.feedback.comments || c.feedback.unresolved}”</span>}
+              </p>
+            )}
+            <ul className="space-y-2">
+              {checks.map((x) => (
+                <li key={x.label} className="flex items-center gap-3">
+                  <Tick done={x.ok} />
+                  <span className={x.ok ? '' : 'text-muted'}>{x.label === 'Student feedback in' ? `${first} has said how it went` : x.label === 'Check-in held' ? `You’ve checked in with ${first}` : 'Everything on the plan is done'}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="mt-5">
+              {closed ? (
+                <button className="btn-quiet" onClick={() => s.reopen(c.id)}>
+                  Reopen
+                </button>
+              ) : (
+                <>
+                  <button className="btn" disabled={!ready} onClick={() => s.closeCase(c.id)}>
+                    Close {first}’s case
+                  </button>
+                  {!ready && <p className="mt-2 text-sm text-muted">You can close this once all three are ticked.</p>}
+                </>
+              )}
+            </div>
+          </Section>
         </div>
-      )}
-      <div className="mt-3 flex items-center justify-between">
-        <div className="flex -space-x-2">
-          {depts.slice(0, 4).map((d) => (
-            <span key={d} className="h-6 w-6 rounded-full ring-2 ring-white" style={{ background: DEPT_META[d].color }} title={d} />
-          ))}
-          {depts.length === 0 && <Avatar userId={c.coordinator} size={24} />}
-        </div>
-        {fu && c.status !== 'Closed' && <span className={cx('rounded-full px-2 py-0.5 text-[11px] font-medium', fuDue ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-500')}>{relDay(fu.date)}</span>}
-        {c.feedback && c.status !== 'Closed' && <span className="rounded-full bg-forest-soft px-2 py-0.5 text-[11px] font-medium text-forest">Feedback in</span>}
+
+        <aside className="mt-10 lg:mt-0">
+          <div className="lg:sticky lg:top-20">
+            <h2 className="mb-3 text-xl">Messages with {first}</h2>
+            <Thread c={c} otherName={c.studentName} placeholder={`Write to ${first}…`} />
+            <h2 className="mb-2 mt-8 text-xl">What’s happened</h2>
+            <ul className="space-y-2.5 text-sm">
+              {history.map((e) => (
+                <li key={e.id} className="flex gap-3">
+                  <span className="w-14 shrink-0 text-muted">{shortDate(e.date)}</span>
+                  <span>
+                    {staffWords(e.title, first)}
+                    {e.visibility === 'staff' && <span className="text-muted"> (staff only)</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </aside>
       </div>
-    </button>
+      <Footer />
+    </div>
   );
 }

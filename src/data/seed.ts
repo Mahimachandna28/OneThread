@@ -120,6 +120,11 @@ const rahul = (): SupportCase => ({
     ev(-6, 'First mentoring session held', 'You met Dr. Arjun Verma and agreed weekly check-ins.', 'Dr. Arjun Verma', 'action', 'student', 13),
     ev(-5, 'Scholarship eligibility confirmed', 'You are eligible for the Merit-cum-Means Scholarship. The application form has been sent to you.', 'Priya Singh', 'action', 'student', 16),
     ev(-1, 'Fee-relief review in progress', 'The finance office is preparing an instalment option for next term.', 'Priya Singh', 'action', 'student', 16),
+    ev(-12, 'Message', "Hi Rahul, thanks for talking to me yesterday. I've spoken to Dr. Arjun, Priya in Finance and Neha in Counselling. You won't have to explain everything again. Each of them knows only the part they need.", 'Ananya Mehta', 'message', 'student', 17),
+    ev(-12, 'Message', "Thank you. Honestly that's a big relief.", 'Rahul Sharma', 'message', 'student', 19),
+    ev(-5, 'Message', 'Good news: Priya says you qualify for the Merit-cum-Means scholarship. The form is in your email. Tell me if any part of it is confusing.', 'Ananya Mehta', 'message', 'student', 16),
+    ev(-4, 'Message', "Got it, I'll fill it in tonight. Is the deadline this week?", 'Rahul Sharma', 'message', 'student', 21),
+    ev(-3, 'Message', 'End of the month, so no rush. Try to get some sleep too!', 'Ananya Mehta', 'message', 'student', 9),
   ],
   notes: [
     { id: sid('note'), date: dayOffset(-13, 16), author: 'u-ananya', restrictedTo: 'Coordinators only', text: "Father's illness → Rahul working evening shifts at family shop; this explains the evening-lecture absences. Shared with Faculty only as 'family commitments', with Rahul's consent." },

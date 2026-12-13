@@ -1,6 +1,5 @@
 import { useStore } from './store/AppStore';
-import { TopBar } from './components/TopBar';
-import { Confetti, Toasts } from './components/Fx';
+import { Header, Toasts } from './components/bits';
 import { Landing } from './pages/Landing';
 import { Student } from './pages/Student';
 import { Coordinator } from './pages/Coordinator';
@@ -13,15 +12,14 @@ export default function App() {
       {!user ? (
         <Landing />
       ) : (
-        <div className="min-h-screen bg-canvas">
-          <TopBar />
-          <main key={user.id} className="animate-fadeUp">
+        <div className="min-h-screen">
+          <Header />
+          <main key={user.id} className="animate-in">
             {user.role === 'student' ? <Student /> : user.role === 'coordinator' ? <Coordinator /> : <Staff />}
           </main>
         </div>
       )}
       <Toasts />
-      <Confetti />
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Category, Department, FollowUp, Feedback, Priority, SupportCase, TimelineEvent } from '../types';
 import { buildSeedCases, caseIdFor, SEED_NEXT_CASE_NUMBER } from '../data/seed';
 import { ACTION_TEMPLATES, DEPT_DEFAULT_OWNER, userById } from '../data/users';
@@ -51,7 +51,7 @@ interface Toast {
   tone: 'ok' | 'warn';
 }
 
-const KEY = 'onethread-v2';
+const KEY = 'onethread-v3';
 const VERSION = 1;
 const fresh = (): State => ({ version: VERSION, cases: buildSeedCases(), next: SEED_NEXT_CASE_NUMBER, userId: null, seen: {} });
 
@@ -85,8 +85,11 @@ const DEMO_STUDENTS = [
 function useStoreValue() {
   const [state, setState] = useState<State>(load);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [celebrate, setCelebrate] = useState(0);
   const [flash, setFlash] = useState<string | null>(null);
+  const [typing, setTyping] = useState<string | null>(null);
+  const live = useRef(state);
+  const replyNo = useRef(0);
+  live.current = state;
 
   useEffect(() => {
     try {
@@ -174,7 +177,7 @@ function useStoreValue() {
           followUps: [],
           timeline: [
             ev('Request sent', 'Your request reached the support team.', who.name, 'submitted'),
-            ev('Ananya is your coordinator', 'She’ll look after everything from here.', 'OneThread', 'assigned'),
+            ev('Ananya is looking after you', 'She’ll be your one point of contact from here.', 'OneThread', 'assigned'),
           ],
           notes: [],
         };
@@ -192,7 +195,7 @@ function useStoreValue() {
       { categories: p.cats, description: p.text, urgency: 'Soon (this week)', contactMethod: 'Email', privateConversation: false },
       { name: p.name, course: p.course, year: p.year, studentId: `STU-DEMO-${state.next}` },
     );
-    toast(`New request from ${p.name}`);
+    toast(`${p.name} just asked for help`);
   }, [state.next, submitRequest, toast]);
 
   const submitFeedback = useCallback(
@@ -202,7 +205,7 @@ function useStoreValue() {
         if (c.status !== 'Closed') c.status = 'Awaiting Review';
         c.timeline.push(ev('Feedback sent', 'Thanks! Your coordinator will review it.', c.studentName, 'feedback'));
       });
-      toast('Thanks for your feedback');
+      toast('Thank you. Ananya will read this.');
     },
     [edit, toast],
   );
@@ -311,7 +314,7 @@ function useStoreValue() {
         const depts = Array.from(new Set(tasksOf(c).map((a) => a.department)));
         c.timeline.push(ev('Your plan is ready', `${depts.join(', ')} ${depts.length > 1 ? 'are' : 'is'} now working on it.`, me, 'plan'));
       });
-      toast('Plan sent to the team');
+      toast('Plan shared with the team');
     },
     [edit, me, toast],
   );
@@ -332,7 +335,7 @@ function useStoreValue() {
         } else if (before === 'Completed') c.timeline.push(ev(`${a.department} reopened a task`, a.description, me, 'action', 'staff'));
       });
       setFlash(actionId);
-      toast(done ? 'Task done. The coordinator can see it now.' : 'Task reopened');
+      toast(done ? 'Marked as done. Ananya can see it now.' : 'Moved back to your list');
     },
     [edit, me, toast],
   );
@@ -356,7 +359,7 @@ function useStoreValue() {
         if (tasksOf(c).every((a) => a.status === 'Completed') && c.status === 'In Progress') c.status = 'Awaiting Follow-up';
         c.timeline.push(ev('Check-in booked', `${mode} on ${fmtDate(date)}`, me, 'followup'));
       });
-      toast('Check-in booked. Rahul can see it.');
+      toast('Check-in booked. The student can see it.');
     },
     [edit, me, toast, state.userId],
   );
@@ -383,8 +386,7 @@ function useStoreValue() {
         c.closure = { date: nowIso(), reviewer: state.userId ?? 'u-ananya', outcome: 'Closed', summary: 'Needs met after review.' };
         c.timeline.push(ev('All done', 'Your case was closed after a final review. You can ask for help again anytime.', me, 'closure'));
       });
-      setCelebrate((n) => n + 1);
-      toast('Case closed after review');
+      toast('Case closed. Nicely done.');
     },
     [edit, me, toast, state.userId],
   );
@@ -398,6 +400,42 @@ function useStoreValue() {
     [edit, me],
   );
 
+  /* ---------- messages ---------- */
+  const say = useCallback((id: string, text: string, actor: string) => edit(id, (c) => void c.timeline.push(ev('Message', text, actor, 'message'))), [edit]);
+
+  const REPLIES = [
+    (n: string) => `Thanks ${n}, I've seen this. Let me check with the team and I'll get back to you today.`,
+    () => `Noted. I'll pass it on to the right person, and only the part they need to know.`,
+    () => `Of course. Message me here any time, even if it feels like something small.`,
+  ];
+
+  /** Demo only: the coordinator "types" for a moment, then replies. */
+  const coordinatorSays = useCallback(
+    (id: string, text: string, who = 'Ananya Mehta') => {
+      setTimeout(() => setTyping(id), 1000);
+      setTimeout(() => {
+        setTyping(null);
+        say(id, text, who);
+      }, 3400);
+    },
+    [say],
+  );
+
+  const sendMessage = useCallback(
+    (id: string, text: string) => {
+      const t = text.trim();
+      if (!t || !user) return;
+      say(id, t, user.name);
+      if (user.role !== 'student') return;
+      // demo only: the coordinator replies after a short pause
+      const c = live.current.cases.find((x) => x.id === id);
+      const coord = userById(c?.coordinator ?? 'u-ananya')?.name ?? 'Ananya Mehta';
+      const reply = REPLIES[replyNo.current++ % REPLIES.length](user.name.split(' ')[0]);
+      coordinatorSays(id, reply, coord);
+    },
+    [say, user, coordinatorSays],
+  );
+
   const setStatus = useCallback((id: string, status: SupportCase['status']) => edit(id, (c) => void (c.status = status)), [edit]);
 
   return {
@@ -407,7 +445,9 @@ function useStoreValue() {
     toasts,
     toast,
     flash,
-    celebrate,
+    typing,
+    sendMessage,
+    coordinatorSays,
     login,
     markSeen,
     reset,

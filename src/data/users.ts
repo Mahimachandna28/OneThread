@@ -2,12 +2,12 @@ import type { Category, DemoUser, Department, Role } from '../types';
 
 // Fictional demo identities — not real people.
 export const USERS: DemoUser[] = [
-  { id: 'u-rahul', name: 'Rahul Sharma', role: 'student', title: 'B.Com, Second Year', department: 'Student', initials: 'RS', color: '#3B82F6' },
-  { id: 'u-ananya', name: 'Ananya Mehta', role: 'coordinator', title: 'OneThread Case Coordinator', department: 'Coordinator', initials: 'AM', color: '#246443' },
-  { id: 'u-arjun', name: 'Dr. Arjun Verma', role: 'faculty', title: 'Faculty Mentor, Commerce', department: 'Faculty', initials: 'AV', color: '#7C3AED' },
-  { id: 'u-priya', name: 'Priya Singh', role: 'finance', title: 'Finance & Scholarships Office', department: 'Finance', initials: 'PS', color: '#D97706' },
-  { id: 'u-neha', name: 'Neha Kapoor', role: 'counsellor', title: 'Student Counsellor', department: 'Counselling', initials: 'NK', color: '#DB2777' },
-  { id: 'u-meera', name: 'Meera Iyer', role: 'affairs', title: 'Student Affairs Officer', department: 'Student Affairs', initials: 'MI', color: '#0891B2' },
+  { id: 'u-rahul', name: 'Rahul Sharma', role: 'student', title: 'B.Com, Second Year', department: 'Student', initials: 'RS', color: '#5B7A99' },
+  { id: 'u-ananya', name: 'Ananya Mehta', role: 'coordinator', title: 'OneThread Case Coordinator', department: 'Coordinator', initials: 'AM', color: '#2F5D50' },
+  { id: 'u-arjun', name: 'Dr. Arjun Verma', role: 'faculty', title: 'Faculty Mentor, Commerce', department: 'Faculty', initials: 'AV', color: '#7A6A9B' },
+  { id: 'u-priya', name: 'Priya Singh', role: 'finance', title: 'Finance & Scholarships Office', department: 'Finance', initials: 'PS', color: '#B07A3B' },
+  { id: 'u-neha', name: 'Neha Kapoor', role: 'counsellor', title: 'Student Counsellor', department: 'Counselling', initials: 'NK', color: '#A65E72' },
+  { id: 'u-meera', name: 'Meera Iyer', role: 'affairs', title: 'Student Affairs Officer', department: 'Student Affairs', initials: 'MI', color: '#4E8A8C' },
   { id: 'u-vikram', name: 'Vikram Rao', role: 'coordinator', title: 'OneThread Case Coordinator', department: 'Coordinator', initials: 'VR', color: '#475569' },
 ];
 
@@ -84,25 +84,25 @@ export const DEPT_META: Record<Department, { color: string; bg: string; scope: s
 
 export const ACTION_TEMPLATES: Record<Department, { description: string; studentFacing: string }[]> = {
   Faculty: [
-    { description: 'Prepare academic recovery plan', studentFacing: 'Your faculty mentor is preparing an academic recovery plan with you.' },
-    { description: 'Schedule mentoring session', studentFacing: 'A mentoring session with your faculty mentor is being arranged.' },
-    { description: 'Review attendance progress', studentFacing: 'Your mentor will review attendance progress with you.' },
-    { description: 'Arrange study support / tutoring', studentFacing: 'Study support sessions are being arranged.' },
+    { description: 'Prepare academic recovery plan', studentFacing: 'Dr. Arjun is working out a catch-up plan for the classes you missed.' },
+    { description: 'Schedule mentoring session', studentFacing: 'A short weekly chat with Dr. Arjun to keep you on track.' },
+    { description: 'Review attendance progress', studentFacing: 'Dr. Arjun will look at your attendance with you, no pressure.' },
+    { description: 'Arrange study support / tutoring', studentFacing: 'Extra study sessions are being set up for you.' },
   ],
   Finance: [
-    { description: 'Assess scholarship eligibility', studentFacing: 'The finance office is checking which scholarships you may be eligible for.' },
-    { description: 'Check fee-relief options', studentFacing: 'Fee-relief and instalment options are being reviewed for you.' },
-    { description: 'Review emergency financial assistance', studentFacing: 'Your request for financial assistance is being reviewed.' },
+    { description: 'Assess scholarship eligibility', studentFacing: 'Priya is checking which scholarships you can apply for.' },
+    { description: 'Check fee-relief options', studentFacing: 'Priya is looking at splitting next term’s fees into smaller payments.' },
+    { description: 'Review emergency financial assistance', studentFacing: 'Finance is looking at emergency help with money.' },
   ],
   Counselling: [
-    { description: 'Offer confidential consultation', studentFacing: 'You have been offered a confidential conversation with a counsellor.' },
-    { description: 'Assess appropriate wellbeing support needs', studentFacing: 'A counsellor will talk with you about the support that suits you.' },
-    { description: 'Refer to qualified external professional if appropriate', studentFacing: 'Counselling may connect you with additional specialist support if you wish.' },
+    { description: 'Offer confidential consultation', studentFacing: 'A private chat with Neha, just between the two of you.' },
+    { description: 'Assess appropriate wellbeing support needs', studentFacing: 'Neha will talk with you about what would help you feel better.' },
+    { description: 'Refer to qualified external professional if appropriate', studentFacing: 'If you’d like, Neha can connect you with a specialist.' },
   ],
   'Student Affairs': [
-    { description: 'Review accommodation situation', studentFacing: 'Student Affairs is looking at your accommodation needs.' },
-    { description: 'Connect student with peer-support / engagement activities', studentFacing: 'You will be introduced to peer-support and campus activities.' },
-    { description: 'Arrange campus support adjustments', studentFacing: 'Campus support arrangements are being put in place.' },
+    { description: 'Review accommodation situation', studentFacing: 'Meera is looking into your housing.' },
+    { description: 'Connect student with peer-support / engagement activities', studentFacing: 'Meera will introduce you to a peer-support group.' },
+    { description: 'Arrange campus support adjustments', studentFacing: 'Meera is sorting out changes on campus to make things easier.' },
   ],
   Coordinator: [
     { description: 'Monitor all departmental actions', studentFacing: 'Your coordinator is keeping track of every action on your plan.' },

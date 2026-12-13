@@ -1,85 +1,101 @@
 import { useState } from 'react';
-import { CheckCircle2, Circle, Lock, PlayCircle, PartyPopper } from 'lucide-react';
 import { tasksOf, useStore } from '../store/AppStore';
-import { DEPT_META, ROLE_DEPARTMENT, userName } from '../data/users';
-import { Avatar } from '../components/ui';
-import { Counter } from '../components/Fx';
-import { cx, daysFromToday, relDay } from '../lib/utils';
-import type { Department } from '../types';
+import { ROLE_DEPARTMENT } from '../data/users';
+import { cx, daysFromToday } from '../lib/utils';
+import { Footer, Tick, firstName } from '../components/bits';
+
+const when = (iso: string) => {
+  const n = daysFromToday(iso);
+  if (n < 0) return { text: `${-n} ${n === -1 ? 'day' : 'days'} late`, late: true };
+  if (n === 0) return { text: 'due today', late: false };
+  if (n === 1) return { text: 'due tomorrow', late: false };
+  return { text: `due ${new Date(iso).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}`, late: false };
+};
 
 export function Staff() {
   const s = useStore();
-  const u = s.user!;
-  const dept = ROLE_DEPARTMENT[u.role] as Department;
-  const [tab, setTab] = useState<'open' | 'done'>('open');
+  const me = s.user!;
+  const dept = ROLE_DEPARTMENT[me.role]!;
+  const [tab, setTab] = useState<'todo' | 'done'>('todo');
+
   const all = s.cases
     .filter((c) => c.planReady && c.status !== 'Closed')
-    .flatMap((c) => tasksOf(c).filter((a) => a.department === dept).map((a) => ({ c, a })))
+    .flatMap((c) => tasksOf(c).filter((a) => a.department === dept).map((a) => ({ a, c })))
     .sort((x, y) => x.a.dueDate.localeCompare(y.a.dueDate));
-  const open = all.filter((x) => x.a.status !== 'Completed');
-  const list = tab === 'open' ? open : all.filter((x) => x.a.status === 'Completed');
-  const first = u.name.startsWith('Dr.') ? u.name.split(' ').slice(0, 2).join(' ') : u.name.split(' ')[0];
+  const todo = all.filter((x) => x.a.status !== 'Completed');
+  const done = all.filter((x) => x.a.status === 'Completed').reverse();
+  const list = tab === 'todo' ? todo : done;
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6">
-      <div className="flex items-center gap-4">
-        <Avatar userId={u.id} size={56} />
-        <div>
-          <h1 className="font-display text-3xl font-bold tracking-tight text-navy">Hi {first}</h1>
-          <p className="text-slate-500">
-            <b className="text-navy"><Counter value={open.length} /></b> {open.length === 1 ? 'task needs' : 'tasks need'} you · <span style={{ color: DEPT_META[dept].color }}>{dept}</span>
-          </p>
-        </div>
-      </div>
+    <div className="mx-auto max-w-2xl px-5 pt-10">
+      <h1 className="text-[32px] leading-tight">Hello, {firstName(me.name)}.</h1>
+      <p className="mt-2 text-[17px] text-muted">
+        {todo.length
+          ? `Ananya has asked you to help with ${todo.length} ${todo.length === 1 ? 'thing' : 'things'}. You only see what you need for each one.`
+          : 'Nothing on your list right now. Thank you!'}
+      </p>
 
-      <div className="mt-6 flex items-center gap-2 rounded-2xl px-4 py-3 text-sm" style={{ background: DEPT_META[dept].bg }}>
-        <Lock size={15} style={{ color: DEPT_META[dept].color }} />
-        <span className="text-slate-700">You only see what you need for your tasks. Other teams’ notes stay private.</span>
-      </div>
-
-      <div className="mt-6 inline-flex rounded-full bg-white p-1 shadow-card">
-        {(['open', 'done'] as const).map((t) => (
-          <button key={t} onClick={() => setTab(t)} className={cx('rounded-full px-5 py-2 text-sm font-medium transition', tab === t ? 'bg-navy text-white' : 'text-slate-500')}>
-            {t === 'open' ? `To do (${open.length})` : `Done (${all.length - open.length})`}
+      <div className="mt-8 flex gap-6 border-b border-line" role="tablist">
+        {(
+          [
+            ['todo', 'To do', todo.length],
+            ['done', 'Done', done.length],
+          ] as const
+        ).map(([k, label, n]) => (
+          <button
+            key={k}
+            role="tab"
+            aria-selected={tab === k}
+            onClick={() => setTab(k)}
+            className={cx('-mb-px border-b-2 pb-2.5 text-sm transition', tab === k ? 'border-sage font-medium text-ink' : 'border-transparent text-muted hover:text-ink')}
+          >
+            {label} <span className="text-muted">{n}</span>
           </button>
         ))}
       </div>
 
-      <ul className="mt-4 space-y-3">
-        {list.length === 0 && (
-          <li className="rounded-3xl bg-white p-10 text-center shadow-card">
-            <PartyPopper size={32} className="mx-auto text-forest" />
-            <p className="mt-2 font-medium text-navy">{tab === 'open' ? 'All clear. Nice work.' : 'Nothing finished yet'}</p>
-            <p className="text-sm text-slate-500">New tasks from the coordinator show up here.</p>
-          </li>
-        )}
-        {list.map(({ c, a }, i) => {
-          const late = a.status !== 'Completed' && daysFromToday(a.dueDate) < 0;
+      <ul className="mt-2">
+        {list.map(({ a, c }) => {
+          const w = when(a.dueDate);
+          const isDone = a.status === 'Completed';
           return (
-            <li key={a.id} className={cx('flex animate-fadeUp items-center gap-4 rounded-3xl bg-white p-5 shadow-card transition', s.flash === a.id && 'ring-2 ring-accent')} style={{ animationDelay: `${i * 50}ms` }}>
-              <button onClick={() => s.toggleTask(c.id, a.id)} aria-label={a.status === 'Completed' ? 'Mark not done' : 'Mark done'} className="shrink-0">
-                {a.status === 'Completed' ? <CheckCircle2 size={30} className="animate-pop text-forest" /> : <Circle size={30} className="text-slate-300 transition hover:text-forest" />}
-              </button>
-              <div className="min-w-0 flex-1">
-                <div className={cx('font-medium', a.status === 'Completed' ? 'text-slate-400 line-through' : 'text-navy')}>{a.description}</div>
-                <div className="mt-1 flex flex-wrap items-center gap-x-2 text-sm text-slate-500">
-                  <span>{c.studentName}</span>
-                  <span>·</span>
-                  <span className={cx(late && 'font-medium text-red-600')}>{a.status === 'Completed' ? 'done' : late ? `overdue (${relDay(a.dueDate).toLowerCase()})` : `due ${relDay(a.dueDate).toLowerCase()}`}</span>
-                  {c.priority !== 'Standard' && <span className={cx('rounded-full px-2 text-xs font-semibold', c.priority === 'Critical' ? 'bg-red-50 text-red-600' : 'bg-amber-50 text-amber-700')}>{c.priority}</span>}
-                </div>
-                <div className="mt-1 text-xs text-slate-400">From {userName(c.coordinator)}</div>
-              </div>
-              {a.status === 'Not Started' && (
-                <button onClick={() => s.startTask(c.id, a.id)} className="flex shrink-0 items-center gap-1.5 rounded-full bg-slate-100 px-3.5 py-2 text-sm font-medium text-navy hover:bg-slate-200">
-                  <PlayCircle size={16} /> Start
+            <li key={a.id} className={cx('animate-in border-b border-line py-4 last:border-0', s.flash === a.id && 'animate-glow')}>
+              <div className="flex gap-3.5">
+                <button onClick={() => s.toggleTask(c.id, a.id)} className="mt-0.5" aria-label={isDone ? `Move “${a.description}” back to your list` : `Mark “${a.description}” as done`}>
+                  <Tick done={isDone} current={a.status === 'In Progress'} />
                 </button>
-              )}
-              {a.status === 'In Progress' && <span className="shrink-0 rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-600">In progress</span>}
+                <div className="min-w-0 flex-1">
+                  <p className={isDone ? 'text-muted' : 'font-medium'}>{a.description}</p>
+                  <p className="text-sm text-muted">
+                    For {c.studentName}, {c.course} · {isDone ? 'done' : <span className={w.late ? 'text-clay' : ''}>{w.text}</span>}
+                    {c.priority !== 'Standard' && !isDone && <span className={c.priority === 'Critical' ? 'text-clay' : ''}> · {c.priority.toLowerCase()} priority</span>}
+                  </p>
+                  {a.notes && !isDone && <p className="mt-1.5 border-l-2 border-line pl-3 text-sm italic text-muted">{a.notes}</p>}
+                </div>
+                {!isDone && (
+                  <div className="shrink-0">
+                    {a.status === 'Not Started' ? (
+                      <button className="btn-quiet" onClick={() => s.startTask(c.id, a.id)}>
+                        Start
+                      </button>
+                    ) : (
+                      <span className="text-sm text-muted">Started</span>
+                    )}
+                  </div>
+                )}
+              </div>
             </li>
           );
         })}
+        {list.length === 0 && <li className="py-12 text-center text-muted">{tab === 'todo' ? 'All done. Nice work.' : 'Nothing finished yet.'}</li>}
       </ul>
+
+      <p className="mt-8 text-sm text-muted">
+        {dept === 'Counselling'
+          ? 'What students tell you stays with you. Ananya only sees whether a step is done.'
+          : 'Notes from other teams stay private to them. If you need to know more, ask Ananya.'}
+      </p>
+      <Footer />
     </div>
   );
 }
