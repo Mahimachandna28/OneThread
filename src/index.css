@@ -35,3 +35,29 @@
   .label { @apply mb-2.5 text-xs font-medium uppercase tracking-[0.08em] text-muted; }
   .panel { @apply rounded-2xl border border-line bg-card p-5 shadow-soft; }
 }
+
+/* ---------- opening transition (components/Intro.tsx) ---------- */
+@keyframes ot-pop { from { opacity: 0; transform: scale(.6) rotate(-8deg); } to { opacity: 1; transform: none; } }
+@keyframes ot-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes ot-write { from { clip-path: inset(-10% 100% -20% 0); filter: blur(6px); } to { clip-path: inset(-10% -2% -20% 0); filter: blur(0); } }
+@keyframes ot-fade { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes ot-lift { to { opacity: 0; transform: translateY(-32vh); } }
+@keyframes ot-band { from { transform: translateY(100vh); } to { transform: translateY(-285vh); } }
+@keyframes ot-hide { from { opacity: 1; } to { opacity: 0; } }
+@keyframes ot-rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+
+.ot-pop { animation: ot-pop .6s cubic-bezier(.2, .9, .3, 1.3) .1s both; }
+.ot-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: ot-draw .7s ease-out .45s forwards; }
+.ot-draw-slow { animation-duration: 1s; animation-delay: 1s; }
+.ot-write { animation: ot-write 1s cubic-bezier(.6, 0, .2, 1) .35s both; }
+.ot-fade { animation: ot-fade .6s ease-out 1.25s both; }
+.ot-lift { animation: ot-lift .9s cubic-bezier(.7, 0, .84, 0) forwards; }
+.ot-band { border-radius: 50% / 9vh; transform: translateY(100vh); animation: ot-band 1.2s cubic-bezier(.7, 0, .3, 1) both; }
+.ot-stage { animation: ot-hide 1ms linear forwards; }
+
+/* page content waits for the bands, then rises in */
+.ot-rise { animation: ot-rise .7s cubic-bezier(.2, .7, .2, 1) both; animation-delay: calc(var(--intro, 0s) + var(--d, 0s)); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ot-rise { animation: none; }
+}

@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { ArrowRight } from 'lucide-react';
 import { useStore } from '../store/AppStore';
 import { DEMO_LOGINS, ROLE_LABEL, userById } from '../data/users';
@@ -11,6 +12,9 @@ const NOTE: Record<string, string> = {
   'u-neha': 'Student counsellor',
   'u-meera': 'Student affairs and housing',
 };
+
+/** Staggered entrance, timed to start as the opening transition clears. */
+const rise = (d: number) => ({ style: { '--d': `${d}s` } as CSSProperties });
 
 export function Landing() {
   const { login, reset } = useStore();
@@ -31,21 +35,21 @@ export function Landing() {
   return (
     <div className="min-h-screen bg-side p-3 lg:flex lg:gap-3">
       <div className="flex flex-col px-5 py-8 text-white lg:w-[46%] lg:px-12 lg:py-12">
-        <div className="flex items-center gap-2.5">
+        <div {...rise(0)} className="ot-rise flex items-center gap-2.5">
           <Mark size={34} />
           <span className="text-xl font-bold tracking-tight">OneThread</span>
         </div>
         <div className="my-auto py-10">
-          <p className="text-xs font-medium uppercase tracking-[0.2em] text-gold">Student support, joined up</p>
-          <h1 className="mt-4 text-[34px] font-semibold leading-[1.15] text-white sm:text-[44px]">
+          <p {...rise(0.08)} className="ot-rise text-xs font-medium uppercase tracking-[0.2em] text-gold">Student support, joined up</p>
+          <h1 {...rise(0.16)} className="ot-rise mt-4 text-[34px] font-semibold leading-[1.15] text-white sm:text-[44px]">
             Tell us once.
             <br />
             <span className="text-gold">We’ll bring the right people together.</span>
           </h1>
-          <p className="mt-5 max-w-md text-[15px] text-white/60">
+          <p {...rise(0.28)} className="ot-rise mt-5 max-w-md text-[15px] text-white/60">
             When life gets hard at college, it’s rarely just one thing. OneThread gives every student one person to talk to, and one plan that their mentor, the finance office and counselling all share.
           </p>
-          <div className="mt-8 flex flex-wrap gap-x-8 gap-y-3 text-[13px] text-white/70">
+          <div {...rise(0.38)} className="ot-rise mt-8 flex flex-wrap gap-x-8 gap-y-3 text-[13px] text-white/70">
             <span>
               <b className="block text-2xl font-semibold text-white">1</b>coordinator per student
             </span>
@@ -59,7 +63,7 @@ export function Landing() {
         </div>
       </div>
 
-      <div className="rounded-[28px] bg-paper px-5 py-8 sm:px-10 lg:flex-1 lg:overflow-y-auto lg:py-12">
+      <div {...rise(0.2)} className="ot-rise rounded-[28px] bg-paper px-5 py-8 sm:px-10 lg:flex-1 lg:overflow-y-auto lg:py-12">
         <div className="mx-auto max-w-lg">
           <h2 className="text-2xl">Choose who you are</h2>
           <p className="mt-1 text-muted">Everyone here is made up. Pick a person to see OneThread through their eyes.</p>
