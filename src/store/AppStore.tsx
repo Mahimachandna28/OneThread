@@ -87,6 +87,22 @@ function useStoreValue() {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [flash, setFlash] = useState<string | null>(null);
   const [typing, setTyping] = useState<string | null>(null);
+  const [theme, setThemeState] = useState<'light' | 'dark'>(() => {
+    try {
+      return localStorage.getItem('onethread-theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+  const setTheme = useCallback((t: 'light' | 'dark') => {
+    setThemeState(t);
+    document.documentElement.classList.toggle('dark', t === 'dark');
+    try {
+      localStorage.setItem('onethread-theme', t);
+    } catch {
+      /* ignore */
+    }
+  }, []);
   const live = useRef(state);
   const replyNo = useRef(0);
   live.current = state;
@@ -446,6 +462,8 @@ function useStoreValue() {
     toast,
     flash,
     typing,
+    theme,
+    setTheme,
     sendMessage,
     coordinatorSays,
     login,

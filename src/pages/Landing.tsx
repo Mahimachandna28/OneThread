@@ -1,3 +1,4 @@
+import { ArrowRight } from 'lucide-react';
 import { useStore } from '../store/AppStore';
 import { DEMO_LOGINS, ROLE_LABEL, userById } from '../data/users';
 import { Face, Mark } from '../components/bits';
@@ -16,56 +17,69 @@ export function Landing() {
   const person = (id: string, big = false) => {
     const u = userById(id)!;
     return (
-      <button
-        key={id}
-        onClick={() => login(id)}
-        className="group flex w-full items-center gap-3.5 rounded-lg px-3 py-3 text-left transition hover:bg-white"
-      >
-        <Face name={u.name} color={u.color} size={big ? 42 : 34} />
+      <button key={id} onClick={() => login(id)} className="group flex w-full items-center gap-3.5 rounded-2xl border border-line bg-card px-3.5 py-3 text-left shadow-soft transition hover:-translate-y-0.5 hover:border-gold">
+        <Face name={u.name} color={u.color} size={big ? 44 : 36} />
         <span className="min-w-0 flex-1">
-          <span className={big ? 'block text-[17px]' : 'block'}>{u.name}</span>
-          <span className="block text-sm text-muted">{NOTE[id] ?? ROLE_LABEL[u.role]}</span>
+          <span className="block font-semibold">{u.name}</span>
+          <span className="block text-xs text-muted">{NOTE[id] ?? ROLE_LABEL[u.role]}</span>
         </span>
-        <span className="text-muted transition group-hover:translate-x-0.5 group-hover:text-sage" aria-hidden>
-          →
-        </span>
+        <ArrowRight size={16} className="text-muted transition group-hover:translate-x-0.5 group-hover:text-gold-deep" />
       </button>
     );
   };
 
   return (
-    <div className="min-h-screen">
-      <div className="mx-auto max-w-xl px-5 pb-16 pt-14 sm:pt-20">
+    <div className="min-h-screen bg-side p-3 lg:flex lg:gap-3">
+      <div className="flex flex-col px-5 py-8 text-white lg:w-[46%] lg:px-12 lg:py-12">
         <div className="flex items-center gap-2.5">
-          <Mark size={30} />
-          <span className="font-serif text-xl">OneThread</span>
+          <Mark size={34} />
+          <span className="text-xl font-bold tracking-tight">OneThread</span>
         </div>
-
-        <h1 className="mt-10 text-[34px] leading-tight sm:text-[42px]">
-          Tell us once.
-          <br />
-          <span className="text-sage">We’ll bring the right people together.</span>
-        </h1>
-        <p className="mt-4 max-w-md text-muted">
-          When life gets hard at college, it’s rarely just one thing. OneThread gives every student one person to talk to, and one plan that
-          their mentor, the finance office and counselling all share.
-        </p>
-
-        <p className="label mt-12">See it as a student</p>
-        <div className="-mx-3">{person('u-rahul', true)}</div>
-
-        <p className="label mt-8">See it as staff</p>
-        <div className="-mx-3">
-          {person('u-ananya', true)}
-          <div className="mt-1 grid sm:grid-cols-2">{DEMO_LOGINS.slice(2).map((l) => person(l.userId))}</div>
+        <div className="my-auto py-10">
+          <p className="text-xs font-medium uppercase tracking-[0.2em] text-gold">Student support, joined up</p>
+          <h1 className="mt-4 text-[34px] font-semibold leading-[1.15] text-white sm:text-[44px]">
+            Tell us once.
+            <br />
+            <span className="text-gold">We’ll bring the right people together.</span>
+          </h1>
+          <p className="mt-5 max-w-md text-[15px] text-white/60">
+            When life gets hard at college, it’s rarely just one thing. OneThread gives every student one person to talk to, and one plan that their mentor, the finance office and counselling all share.
+          </p>
+          <div className="mt-8 flex flex-wrap gap-x-8 gap-y-3 text-[13px] text-white/70">
+            <span>
+              <b className="block text-2xl font-semibold text-white">1</b>coordinator per student
+            </span>
+            <span>
+              <b className="block text-2xl font-semibold text-white">4</b>teams on one plan
+            </span>
+            <span>
+              <b className="block text-2xl font-semibold text-white">0</b>times you repeat yourself
+            </span>
+          </div>
         </div>
+      </div>
 
-        <p className="mt-12 border-t border-line pt-5 text-xs text-muted">
-          A demo. Everyone here is made up, and nothing leaves this browser.{' '}
-          <button onClick={reset} className="link">
-            Start fresh
-          </button>
-        </p>
+      <div className="rounded-[28px] bg-paper px-5 py-8 sm:px-10 lg:flex-1 lg:overflow-y-auto lg:py-12">
+        <div className="mx-auto max-w-lg">
+          <h2 className="text-2xl">Choose who you are</h2>
+          <p className="mt-1 text-muted">Everyone here is made up. Pick a person to see OneThread through their eyes.</p>
+
+          <p className="label mt-8">Student</p>
+          {person('u-rahul', true)}
+
+          <p className="label mt-7">Staff</p>
+          <div className="space-y-2.5">
+            {person('u-ananya', true)}
+            <div className="grid gap-2.5 sm:grid-cols-2">{DEMO_LOGINS.slice(2).map((l) => person(l.userId))}</div>
+          </div>
+
+          <p className="mt-10 text-xs text-muted">
+            Nothing leaves this browser.{' '}
+            <button onClick={reset} className="link">
+              Start fresh
+            </button>
+          </p>
+        </div>
       </div>
     </div>
   );
