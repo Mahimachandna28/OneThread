@@ -30,6 +30,10 @@ interface ChatBody {
 }
 
 function readJson(req: IncomingMessage): Promise<ChatBody> {
+  // On Vercel the body arrives already parsed.
+  const pre = (req as IncomingMessage & { body?: unknown }).body;
+  if (pre && typeof pre === 'object') return Promise.resolve(pre as ChatBody);
+  if (typeof pre === 'string') return Promise.resolve(JSON.parse(pre) as ChatBody);
   return new Promise((resolve, reject) => {
     let raw = '';
     req.on('data', (c) => {
@@ -144,20 +148,22 @@ async function handleChat(req: IncomingMessage, res: ServerResponse) {
   }
 }
 
+/** GET: status hint. POST: chat. Used by the Vite servers and by the Vercel function in api/chat.ts. */
+export async function saathiRoute(req: IncomingMessage, res: ServerResponse, next?: () => void) {
+  if (req.method === 'GET') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    // `key` is only a hint: an `ant auth login` profile also works, so the browser still tries.
+    res.end(JSON.stringify({ server: true, key: !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN), model: MODEL }));
+    return;
+  }
+  if (req.method === 'POST') return handleChat(req, res);
+  if (next) return next();
+  res.writeHead(405, { allow: 'GET, POST' });
+  res.end();
+}
+
 function attach(server: { middlewares: { use: (path: string, fn: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void } }) {
-  server.middlewares.use('/api/chat', (req, res, next) => {
-    if (req.method === 'GET') {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      // `key` is only a hint: an `ant auth login` profile also works, so the browser still tries.
-      res.end(JSON.stringify({ server: true, key: !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN), model: MODEL }));
-      return;
-    }
-    if (req.method === 'POST') {
-      void handleChat(req, res);
-      return;
-    }
-    next();
-  });
+  server.middlewares.use('/api/chat', (req, res, next) => void saathiRoute(req, res, next));
 }
 
 export function saathiChat(): Plugin {
