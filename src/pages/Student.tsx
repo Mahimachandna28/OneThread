@@ -100,6 +100,7 @@ export function StudentHome({ c, go }: { c?: SupportCase; go: Go }) {
       <PageTitle title="Dashboard" />
       <Banner title={`Welcome back, ${firstName(me.name)}!`} text={summary(c, coord)} face={me}>
         <BannerButton onClick={() => go('messages')}>Message {coord}</BannerButton>
+        <BannerButton onClick={() => go('tickets')}>Raise a ticket</BannerButton>
         <BannerButton onClick={() => go('ask')}>Ask for help</BannerButton>
       </Banner>
 

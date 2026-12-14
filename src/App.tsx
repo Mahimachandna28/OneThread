@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CalendarDays, CheckCircle2, ClipboardList, HeartHandshake, LayoutGrid, MessageCircle, PlusCircle, Users } from 'lucide-react';
+import { CalendarDays, CheckCircle2, ClipboardList, HeartHandshake, LayoutGrid, MessageCircle, PlusCircle, Ticket, Users } from 'lucide-react';
 import { tasksOf, useStore } from './store/AppStore';
 import { ROLE_DEPARTMENT } from './data/users';
 import { Toasts } from './components/bits';
@@ -8,6 +8,7 @@ import { Shell, type NavItem } from './components/Shell';
 import { Landing } from './pages/Landing';
 import { AskForm, StudentAside, StudentHome, StudentMessages, StudentSupport } from './pages/Student';
 import { CaseView, CheckInsPage, CoordAside, CoordHome, MessagesPage, StudentsPage, myCases, needsMe, waitingOnMe } from './pages/Coordinator';
+import { CoordTickets, StudentTickets, openTickets } from './pages/Tickets';
 import { StaffAside, StaffHome, StaffTasks } from './pages/Staff';
 
 function RoleApp() {
@@ -27,14 +28,16 @@ function RoleApp() {
       { id: 'home', label: 'Dashboard', icon: LayoutGrid },
       { id: 'support', label: 'My support', icon: HeartHandshake },
       { id: 'messages', label: 'Messages', icon: MessageCircle },
+      { id: 'tickets', label: 'Raise a ticket', icon: Ticket, badge: openTickets(s.tickets.filter((t) => t.studentName === me.name)).length },
       { id: 'ask', label: 'Ask for help', icon: PlusCircle },
     ];
-    const p = !c && page !== 'home' ? 'ask' : page;
+    const p = !c && page !== 'home' && page !== 'tickets' ? 'ask' : page;
     return (
       <Shell nav={nav} page={p} go={go} aside={<StudentAside c={c} go={go} />}>
         {p === 'home' && <StudentHome c={c} go={go} />}
         {p === 'support' && c && <StudentSupport c={c} mine={mine} pick={setCaseId} />}
         {p === 'messages' && c && <StudentMessages c={c} />}
+        {p === 'tickets' && <StudentTickets />}
         {p === 'ask' && (
           <AskForm
             first={!c}
@@ -59,6 +62,7 @@ function RoleApp() {
       { id: 'home', label: 'Dashboard', icon: LayoutGrid },
       { id: 'students', label: 'Students', icon: Users, badge: needsMe(mine).length },
       { id: 'messages', label: 'Messages', icon: MessageCircle, badge: mine.filter(waitingOnMe).length },
+      { id: 'tickets', label: 'Tickets', icon: Ticket, badge: s.tickets.filter((t) => t.status === 'Open').length },
       { id: 'checkins', label: 'Check-ins', icon: CalendarDays },
     ];
     return (
@@ -66,6 +70,7 @@ function RoleApp() {
         {page === 'home' && <CoordHome go={go} open={open} />}
         {page === 'students' && (current ? <CaseView key={current.id} c={current} onBack={() => setCaseId(null)} /> : <StudentsPage open={open} />)}
         {page === 'messages' && <MessagesPage />}
+        {page === 'tickets' && <CoordTickets />}
         {page === 'checkins' && <CheckInsPage open={open} />}
       </Shell>
     );

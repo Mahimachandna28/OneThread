@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Category, Department, FollowUp, Feedback, Priority, SupportCase, TimelineEvent } from '../types';
-import { buildSeedCases, caseIdFor, SEED_NEXT_CASE_NUMBER } from '../data/seed';
+import type { Category, Department, FollowUp, Feedback, Priority, SupportCase, TimelineEvent, Ticket, TicketStatus } from '../types';
+import { buildSeedCases, buildSeedTickets, caseIdFor, SEED_NEXT_CASE_NUMBER, SEED_NEXT_TICKET_NUMBER, ticketIdFor } from '../data/seed';
 import { ACTION_TEMPLATES, DEPT_DEFAULT_OWNER, userById } from '../data/users';
 import { dayOffset, fmtDate, nowIso, uid } from '../lib/utils';
 
@@ -43,6 +43,8 @@ interface State {
   next: number;
   userId: string | null;
   seen: Record<string, string>;
+  tickets: Ticket[];
+  nextTicket: number;
 }
 
 interface Toast {
@@ -53,12 +55,13 @@ interface Toast {
 
 const KEY = 'onethread-v3';
 const VERSION = 1;
-const fresh = (): State => ({ version: VERSION, cases: buildSeedCases(), next: SEED_NEXT_CASE_NUMBER, userId: null, seen: {} });
+const fresh = (): State => ({ version: VERSION, cases: buildSeedCases(), next: SEED_NEXT_CASE_NUMBER, userId: null, seen: {}, tickets: buildSeedTickets(), nextTicket: SEED_NEXT_TICKET_NUMBER });
 
 const load = (): State => {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) || 'null') as State | null;
-    if (s && s.version === VERSION && Array.isArray(s.cases)) return s;
+    // saves from before tickets existed get the demo tickets added
+    if (s && s.version === VERSION && Array.isArray(s.cases)) return Array.isArray(s.tickets) ? s : { ...s, tickets: buildSeedTickets(), nextTicket: SEED_NEXT_TICKET_NUMBER };
   } catch {
     /* storage unavailable: run in memory */
   }
@@ -121,7 +124,7 @@ function useStoreValue() {
       if (e.key !== KEY || !e.newValue) return;
       try {
         const s = JSON.parse(e.newValue) as State;
-        setState((p) => ({ ...p, cases: s.cases, next: s.next }));
+        setState((p) => ({ ...p, cases: s.cases, next: s.next, tickets: s.tickets ?? p.tickets, nextTicket: s.nextTicket ?? p.nextTicket }));
       } catch {
         /* ignore */
       }
@@ -452,11 +455,70 @@ function useStoreValue() {
     [say, user, coordinatorSays],
   );
 
+  /* ---------- quick tickets ---------- */
+  const editTicket = useCallback((id: string, fn: (t: Ticket) => void) => {
+    setState((s) => ({
+      ...s,
+      tickets: s.tickets.map((t) => {
+        if (t.id !== id) return t;
+        const d = structuredClone(t);
+        fn(d);
+        d.updatedAt = nowIso();
+        return d;
+      }),
+    }));
+  }, []);
+
+  const replyTicket = useCallback(
+    (id: string, text: string, by = me) => {
+      const t = text.trim();
+      if (t) editTicket(id, (k) => void k.updates.push({ id: uid('tu'), date: nowIso(), by, text: t }));
+    },
+    [editTicket, me],
+  );
+
+  const setTicketStatus = useCallback(
+    (id: string, status: TicketStatus, note?: string) => {
+      editTicket(id, (k) => {
+        k.status = status;
+        if (note) k.updates.push({ id: uid('tu'), date: nowIso(), by: me, text: note });
+      });
+      toast(status === 'Resolved' ? `${id} marked resolved` : `${id} is ${status.toLowerCase()}`);
+    },
+    [editTicket, me, toast],
+  );
+
+  const raiseTicket = useCallback(
+    (r: Pick<Ticket, 'topic' | 'subject' | 'details' | 'urgent'>) => {
+      const id = ticketIdFor(live.current.nextTicket);
+      const now = nowIso();
+      setState((s) => ({
+        ...s,
+        nextTicket: s.nextTicket + 1,
+        tickets: [{ ...r, id, studentName: me, status: 'Open', createdAt: now, updatedAt: now, updates: [] }, ...s.tickets],
+      }));
+      toast(`Ticket ${id} raised. Ananya will pick it up.`);
+      // demo only: the coordinator picks it up after a short pause
+      setTimeout(() => {
+        editTicket(id, (k) => {
+          if (k.status !== 'Open') return;
+          k.status = 'In progress';
+          k.updates.push({ id: uid('tu'), date: nowIso(), by: 'Ananya Mehta', text: r.urgent ? 'Got it. I’m on this today and will update you within a few hours.' : 'Got it, thanks. I’ve passed this to the right office and will update you here.' });
+        });
+      }, 4000);
+      return id;
+    },
+    [me, toast, editTicket],
+  );
+
   const setStatus = useCallback((id: string, status: SupportCase['status']) => edit(id, (c) => void (c.status = status)), [edit]);
 
   return {
     ...state,
     setStatus,
+    raiseTicket,
+    replyTicket,
+    setTicketStatus,
     user,
     toasts,
     toast,

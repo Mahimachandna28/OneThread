@@ -126,3 +126,25 @@ export interface SupportCase {
   closure?: ClosureReview;
   updateRequested?: string;
 }
+
+/* ---------- quick tickets: small, practical issues that don't need a full support plan ---------- */
+export type TicketTopic = 'Fees & payments' | 'Exams & results' | 'ID card & documents' | 'Hostel & campus' | 'Portal & login' | 'Something else';
+export type TicketStatus = 'Open' | 'In progress' | 'Resolved';
+export interface TicketUpdate {
+  id: string;
+  date: string;
+  by: string; // person's name
+  text: string;
+}
+export interface Ticket {
+  id: string; // e.g. TK-104
+  studentName: string;
+  topic: TicketTopic;
+  subject: string;
+  details: string;
+  urgent: boolean;
+  status: TicketStatus;
+  createdAt: string;
+  updatedAt: string;
+  updates: TicketUpdate[];
+}

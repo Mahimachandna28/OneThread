@@ -120,7 +120,7 @@ export function Saathi() {
         const res = await fetch('/api/chat', {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ messages: history.filter((m, i) => !(i === 0 && m.role === 'assistant')), context: buildContext(me, s.cases) }),
+          body: JSON.stringify({ messages: history.filter((m, i) => !(i === 0 && m.role === 'assistant')), context: buildContext(me, s.cases, s.tickets) }),
           signal: ctl.signal,
         });
         if (res.ok && res.body) {
@@ -144,11 +144,11 @@ export function Saathi() {
         setMode('offline');
       }
       await sleep(500);
-      await typeOut(offlineAnswer(question, me, s.cases));
+      await typeOut(offlineAnswer(question, me, s.cases, s.tickets));
     } catch (e) {
       if ((e as Error).name === 'AbortError') return;
       setMode('offline');
-      await typeOut(offlineAnswer(question, me, s.cases));
+      await typeOut(offlineAnswer(question, me, s.cases, s.tickets));
     } finally {
       setBusy(false);
       setWaiting(false);

@@ -6,7 +6,7 @@
  */
 import { tasksOf } from '../store/AppStore';
 import { ROLE_DEPARTMENT, userById } from '../data/users';
-import type { DemoUser, SupportCase } from '../types';
+import type { DemoUser, SupportCase, Ticket } from '../types';
 import { daysFromToday, nextFollowUp } from './utils';
 import { summary } from '../pages/Student';
 import { statusLine } from '../pages/Coordinator';
@@ -15,7 +15,7 @@ const d = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { weekday: 
 const first = (n: string) => (n.startsWith('Dr.') ? n.split(' ').slice(0, 2).join(' ') : n.split(' ')[0]);
 const owner = (id: string) => userById(id)?.name ?? 'someone';
 
-export function buildContext(u: DemoUser, cases: SupportCase[]): string {
+export function buildContext(u: DemoUser, cases: SupportCase[], tickets: Ticket[] = []): string {
   const lines: string[] = [`Today: ${d(new Date().toISOString())}.`, `Signed in: ${u.name} (${u.title}).`];
 
   if (u.role === 'student') {
@@ -66,7 +66,17 @@ export function buildContext(u: DemoUser, cases: SupportCase[]): string {
     );
     if (!todo.length) lines.push('- none right now');
   }
-  return lines.filter((l) => l !== '').join('\n');
+  // quick tickets: a student sees their own, the coordinator sees all of them
+  const tk = u.role === 'student' ? tickets.filter((t) => t.studentName === u.name) : u.role === 'coordinator' ? tickets : [];
+  if (tk.length || u.role === 'student') {
+    lines.push('', 'Quick tickets (small practical requests, raised from the "Raise a ticket" page):');
+    tk.forEach((t) => {
+      const last = t.updates[t.updates.length - 1];
+      lines.push(`- ${t.id} "${t.subject}" (${t.topic})${u.role === 'coordinator' ? ` from ${t.studentName}` : ''}: ${t.status}${t.urgent ? ', urgent' : ''}.${last ? ` Latest from ${last.by}: ${last.text}` : ''}`);
+    });
+    if (!tk.length) lines.push('- none');
+  }
+  return lines.filter((l, i, a) => l !== '' || (i > 0 && a[i - 1] !== '')).join('\n');
 }
 
 export const CRISIS = /\b(suicid\w*|kill(ing)? (my ?self|me)|end (my life|it all|it)|want to die|wanna die|self[- ]?harm|hurt(ing)? myself|cut(ting)? myself|no reason to live|hopeless|can'?t go on|better off dead|give up on life)\b/i;
@@ -78,7 +88,7 @@ export const SUGGESTIONS: Record<string, string[]> = {
 };
 
 /** Simple built-in answers, used when the AI isn't connected. */
-export function offlineAnswer(q: string, u: DemoUser, cases: SupportCase[]): string {
+export function offlineAnswer(q: string, u: DemoUser, cases: SupportCase[], tickets: Ticket[] = []): string {
   const t = q.toLowerCase();
   const name = first(u.name);
   const has = (...w: string[]) => w.some((x) => new RegExp(`\\b${x}`).test(t));
@@ -86,6 +96,17 @@ export function offlineAnswer(q: string, u: DemoUser, cases: SupportCase[]): str
   if (CRISIS.test(q))
     return `${name}, I’m really glad you told me. If you’re in danger right now, please call **112**. You can talk to someone any time on **Tele-MANAS 14416** (free, 24/7). Please also message Ananya or Neha today, so they can be with you on this.`;
   if (/^(hi|hello|hey|namaste)\b/.test(t)) return `Hi ${name}! What would you like to know?`;
+
+  if (has('ticket')) {
+    const mine = u.role === 'student' ? tickets.filter((k) => k.studentName === u.name) : tickets;
+    const open = mine.filter((k) => k.status !== 'Resolved');
+    if (u.role === 'student')
+      return open.length
+        ? `You have ${open.length} open ticket${open.length > 1 ? 's' : ''}:\n${open.map((k) => `- **${k.id}** ${k.subject}: ${k.status.toLowerCase()}`).join('\n')}\nOpen **Raise a ticket** to see updates or reply.`
+        : 'You have no open tickets. For quick, practical things (a fee receipt, a hall ticket, a broken fan), use **Raise a ticket** in the menu. For anything bigger, use **Ask for help**.';
+    if (u.role === 'coordinator')
+      return open.length ? `${open.length} tickets need you:\n${open.map((k) => `- **${k.id}** ${k.subject} (${k.studentName})${k.urgent ? ', urgent' : ''}: ${k.status.toLowerCase()}`).join('\n')}` : 'No open tickets right now.';
+  }
 
   if (u.role === 'student') {
     const c = cases.filter((x) => x.studentName === u.name).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];

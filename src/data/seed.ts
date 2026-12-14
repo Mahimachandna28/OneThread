@@ -8,6 +8,7 @@ import type {
   SupportCase,
   TimelineEvent,
   CaseStatus,
+  Ticket,
 } from '../types';
 import { dayOffset } from '../lib/utils';
 import { ACTION_TEMPLATES, DEPT_DEFAULT_OWNER } from './users';
@@ -305,3 +306,31 @@ export const buildSeedCases = (): SupportCase[] => {
 };
 
 export const SEED_NEXT_CASE_NUMBER = 13;
+
+/* ---------- quick tickets ---------- */
+export const TICKET_TOPICS = ['Fees & payments', 'Exams & results', 'ID card & documents', 'Hostel & campus', 'Portal & login', 'Something else'] as const;
+export const ticketIdFor = (n: number) => `TK-${n}`;
+export const SEED_NEXT_TICKET_NUMBER = 105;
+
+const tk = (n: number, studentName: string, topic: Ticket['topic'], subject: string, details: string, status: Ticket['status'], day: number, urgent: boolean, updates: [number, string, string][] = []): Ticket => ({
+  id: ticketIdFor(n),
+  studentName,
+  topic,
+  subject,
+  details,
+  urgent,
+  status,
+  createdAt: dayOffset(day, 11),
+  updatedAt: dayOffset(updates.length ? updates[updates.length - 1][0] : day, 15),
+  updates: updates.map(([d, by, text]) => ({ id: sid('tu'), date: dayOffset(d, 15), by, text })),
+});
+
+export const buildSeedTickets = (): Ticket[] => [
+  tk(101, 'Rahul Sharma', 'Fees & payments', 'Fee receipt won’t download', 'The receipt for my last fee payment shows an error when I try to download it from the portal.', 'Resolved', -9, false, [
+    [-8, 'Ananya Mehta', 'Thanks Rahul, I’ve asked the accounts office to resend it.'],
+    [-7, 'Ananya Mehta', 'Your receipt has been emailed to your college address. Closing this one, reply if it didn’t arrive.'],
+  ]),
+  tk(102, 'Meher Kaur', 'Hostel & campus', 'Broken fan in hostel room B-214', 'The ceiling fan in my room stopped working two days ago.', 'Open', -1, false),
+  tk(103, 'Aditya Rao', 'Exams & results', 'Hall ticket not generated', 'My hall ticket for the semester exams isn’t showing on the portal. Exams start Monday.', 'Open', 0, true),
+  tk(104, 'Sara Thomas', 'Portal & login', 'Can’t log in to the library portal', 'It says my account is locked after a password reset.', 'In progress', -2, false, [[-1, 'Ananya Mehta', 'I’ve raised it with IT. They’ll unlock it by tomorrow.']]),
+];
