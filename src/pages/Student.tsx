@@ -14,7 +14,7 @@ const joinNames = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(
 const helpers = (c: SupportCase) => Array.from(new Set(tasksOf(c).map((a) => firstName(userById(a.owner)?.name ?? ''))));
 const coordOf = (c: SupportCase) => userById(c.coordinator)?.name ?? 'Ananya Mehta';
 
-function summary(c: SupportCase, coord: string) {
+export function summary(c: SupportCase, coord: string) {
   const t = tasksOf(c);
   const done = t.filter((a) => a.status === 'Completed').length;
   const fu = nextFollowUp(c);

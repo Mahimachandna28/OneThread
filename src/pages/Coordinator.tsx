@@ -25,7 +25,7 @@ const checkInDue = (c: SupportCase) => {
 const studentColor = (c: SupportCase) => (c.priority === 'Critical' ? '#C2482B' : USERS.find((u) => u.name === c.studentName)?.color ?? '#9A8F80');
 
 /** One short line saying where a case is, and whether it needs attention. */
-function statusLine(c: SupportCase): { text: string; tone?: 'alert' | 'attn' } {
+export function statusLine(c: SupportCase): { text: string; tone?: 'alert' | 'attn' } {
   if (c.status === 'Closed') return { text: `Closed ${c.closure ? shortDate(c.closure.date) : ''}` };
   if (c.priority === 'Critical') return { text: 'Critical: check in today', tone: 'alert' };
   if (waitingOnMe(c)) return { text: 'Waiting for your reply', tone: 'attn' };

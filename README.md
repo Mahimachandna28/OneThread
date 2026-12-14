@@ -50,6 +50,28 @@ Every role gets the same dashboard layout:
 5. **Rahul**: answer "Is the support helping?" on the dashboard
 6. **Ananya**: "Close Rahul's case"
 
+## Saathi, the AI assistant
+
+Every signed-in view has an **Ask Saathi** button at the bottom right. It opens a chat where anyone can ask anything: what happens next, who is helping, what to say to a student, which tasks are late, or general questions about college life.
+
+- **With a Claude API key**, Saathi answers with Claude (`claude-opus-5-5`, streamed word by word). The key stays on the dev server (`server/chat.ts`), never in the browser. Each person only gets their own information in the context: a student sees their own case, Ananya sees her caseload, and staff see their tasks (with counselling notes left out).
+- **Without a key**, Saathi uses a built-in helper that answers common questions from the demo data, so the demo still works offline.
+- If someone mentions self-harm or a crisis, a card with 112 and Tele-MANAS 14416 is pinned to the top of the chat.
+
+To turn on the AI, sign in once with the Anthropic CLI:
+
+```bash
+ant auth login
+```
+
+Or put a key from console.anthropic.com in `.env.local` (git ignores it):
+
+```bash
+echo "ANTHROPIC_API_KEY=sk-ant-..." > .env.local
+```
+
+Then restart `npm run dev`. The header of the chat says **AI assistant · powered by Claude** when it is connected. The AI works with `npm run dev` and `npm run preview`; the single-file build always uses the built-in helper.
+
 ## Build
 
 ```bash

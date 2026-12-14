@@ -3,6 +3,7 @@ import { CalendarDays, CheckCircle2, ClipboardList, HeartHandshake, LayoutGrid, 
 import { tasksOf, useStore } from './store/AppStore';
 import { ROLE_DEPARTMENT } from './data/users';
 import { Toasts } from './components/bits';
+import { Saathi } from './components/Saathi';
 import { Shell, type NavItem } from './components/Shell';
 import { Landing } from './pages/Landing';
 import { AskForm, StudentAside, StudentHome, StudentMessages, StudentSupport } from './pages/Student';
@@ -91,6 +92,7 @@ export default function App() {
   return (
     <>
       {user ? <RoleApp key={user.id} /> : <Landing />}
+      {user && <Saathi key={`saathi-${user.id}`} />}
       <Toasts />
     </>
   );
