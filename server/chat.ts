@@ -172,18 +172,6 @@ async function handleChat(req: IncomingMessage, res: ServerResponse) {
 
 /** GET: status hint. POST: chat. Used by the Vite servers and by the Vercel function in api/chat.ts. */
 export async function saathiRoute(req: IncomingMessage, res: ServerResponse, next?: () => void) {
-  if (req.method === 'GET' && req.url?.includes('ping=1')) {
-    const conn = connect(req);
-    try {
-      const m = await conn!.client.messages.create({ model: conn!.gateway ? GATEWAY_MODEL : MODEL, max_tokens: 60, messages: [{ role: 'user', content: 'In one sentence, what is photosynthesis?' }] });
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, gateway: conn!.gateway, text: m.content.map((b) => (b.type === 'text' ? b.text : '')).join('') }));
-    } catch (e) {
-      res.writeHead(500, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ ok: false, error: String(e).slice(0, 500) }));
-    }
-    return;
-  }
   if (req.method === 'GET') {
     res.writeHead(200, { 'content-type': 'application/json' });
     // `key` is only a hint: an `ant auth login` profile also works, so the browser still tries.
