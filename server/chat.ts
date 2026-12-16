@@ -9,6 +9,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 
 const MODEL = 'claude-opus-5-5';
+// On Vercel, Saathi goes through Vercel AI Gateway, which signs in with the
+// deployment's own OIDC token: no Anthropic key needs to be stored anywhere.
+const GATEWAY_URL = 'https://ai-gateway.vercel.sh';
+const GATEWAY_MODEL = process.env.SAATHI_GATEWAY_MODEL || 'anthropic/claude-sonnet-5.5';
 
 // Stable instructions first, so the prompt prefix can be cached.
 const SYSTEM = `You are Saathi, the friendly assistant inside OneThread, a student support portal at a college in India.
@@ -19,7 +23,7 @@ How to help:
 - You can answer any question: about the person's case or tasks, how OneThread works, studying, money worries, wellbeing, college life, or anything general.
 - Use the "What this person can see" section for questions about their own situation. Never invent facts about the case; if something isn't there, say so and suggest asking Ananya.
 - Only talk about information in that section. Never reveal other students' details, and never guess what happened in counselling.
-- Speak to the person by first name. Be warm, plain and short: two to five sentences, or a short list when steps help. No heavy formatting; **bold** and simple "- " bullets are fine.
+- Speak to the person by first name. Be warm and plain. Keep everyday answers short (two to five sentences); when a question needs more, such as explaining a topic, solving a problem or walking through a process, give a complete answer with clear steps. No heavy formatting; **bold** and simple "- " bullets are fine.
 - You are an AI assistant, not a counsellor, doctor or official. Don't promise outcomes (fee waivers, grades) on the college's behalf.
 - If someone mentions self-harm, wanting to die, or being in danger: respond with care, tell them to call 112 now if they are in immediate danger, share Tele-MANAS 14416 (free, 24/7), and encourage them to message Ananya or Neha today.
 - Everyone in this demo is fictional; play along naturally.`;
@@ -51,13 +55,26 @@ function readJson(req: IncomingMessage): Promise<ChatBody> {
   });
 }
 
-let client: Anthropic | null = null;
-function getClient(): Anthropic | null {
-  if (client) return client;
+type Conn = { client: Anthropic; gateway: boolean };
+
+let direct: Anthropic | null = null;
+/** A direct Anthropic key wins; otherwise use AI Gateway (API key or the Vercel OIDC token). */
+function connect(req: IncomingMessage): Conn | null {
+  if (process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) {
+    try {
+      direct ??= new Anthropic();
+      return { client: direct, gateway: false };
+    } catch {
+      /* fall through to the gateway */
+    }
+  }
+  const header = req.headers['x-vercel-oidc-token'];
+  const token = process.env.AI_GATEWAY_API_KEY || (Array.isArray(header) ? header[0] : header) || process.env.VERCEL_OIDC_TOKEN;
+  if (token) return { client: new Anthropic({ apiKey: token, baseURL: GATEWAY_URL }), gateway: true };
   try {
-    // Reads ANTHROPIC_API_KEY (or ANTHROPIC_AUTH_TOKEN / an `ant auth login` profile).
-    client = new Anthropic();
-    return client;
+    // Local dev: an `ant auth login` profile also works.
+    direct ??= new Anthropic();
+    return { client: direct, gateway: false };
   } catch {
     return null;
   }
@@ -72,8 +89,8 @@ function trim(messages: Anthropic.MessageParam[]) {
 }
 
 async function handleChat(req: IncomingMessage, res: ServerResponse) {
-  const c = getClient();
-  if (!c) {
+  const conn = connect(req);
+  if (!conn) {
     res.writeHead(503, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ error: 'no_key' }));
     return;
@@ -93,20 +110,25 @@ async function handleChat(req: IncomingMessage, res: ServerResponse) {
     return;
   }
 
-  const stream = c.beta.messages.stream({
-    model: MODEL,
-    max_tokens: 4000,
-    // A chat assistant: keep thinking light so answers start quickly.
-    output_config: { effort: 'low' },
-    // If a request is declined by a safety check, retry it on a fallback model.
-    betas: ['server-side-fallback-2026-07-01'],
-    fallbacks: 'default',
-    system: [
-      { type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } },
-      { type: 'text', text: `What this person can see:\n${String(body.context ?? '').slice(0, 20_000)}` },
-    ],
-    messages,
-  });
+  const system: Anthropic.TextBlockParam[] = [
+    { type: 'text', text: SYSTEM, cache_control: { type: 'ephemeral' } },
+    { type: 'text', text: `What this person can see:\n${String(body.context ?? '').slice(0, 20_000)}` },
+  ];
+  // Only the parts of the SDK stream used below, so both kinds of stream fit.
+  type Stream = { on(event: 'text', fn: (t: string) => void): unknown; finalMessage(): Promise<{ stop_reason: string | null }>; abort(): void };
+  const stream: Stream = conn.gateway
+    ? conn.client.messages.stream({ model: GATEWAY_MODEL, max_tokens: 2000, system, messages })
+    : conn.client.beta.messages.stream({
+        model: MODEL,
+        max_tokens: 4000,
+        // A chat assistant: keep thinking light so answers start quickly.
+        output_config: { effort: 'low' },
+        // If a request is declined by a safety check, retry it on a fallback model.
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        system,
+        messages,
+      });
 
   let started = false;
   const start = () => {
@@ -144,7 +166,7 @@ async function handleChat(req: IncomingMessage, res: ServerResponse) {
     } else {
       res.end('\n\n(Connection to the AI was lost. Please try again.)');
     }
-    if (kind === 'error') console.error('[saathi]', err);
+    if (kind !== 'busy') console.error('[saathi]', kind, err);
   }
 }
 
@@ -153,7 +175,9 @@ export async function saathiRoute(req: IncomingMessage, res: ServerResponse, nex
   if (req.method === 'GET') {
     res.writeHead(200, { 'content-type': 'application/json' });
     // `key` is only a hint: an `ant auth login` profile also works, so the browser still tries.
-    res.end(JSON.stringify({ server: true, key: !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN), model: MODEL }));
+    const direct = !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+    const gateway = !direct && !!(process.env.AI_GATEWAY_API_KEY || req.headers['x-vercel-oidc-token'] || process.env.VERCEL_OIDC_TOKEN);
+    res.end(JSON.stringify({ server: true, key: direct || gateway, model: direct ? MODEL : gateway ? GATEWAY_MODEL : MODEL }));
     return;
   }
   if (req.method === 'POST') return handleChat(req, res);

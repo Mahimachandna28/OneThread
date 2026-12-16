@@ -55,6 +55,7 @@ Every role gets the same dashboard layout:
 Every signed-in view has an **Ask Saathi** button at the bottom right. It opens a chat where anyone can ask anything: what happens next, who is helping, what to say to a student, which tasks are late, or general questions about college life.
 
 - **With a Claude API key**, Saathi answers with Claude (`claude-opus-5-5`, streamed word by word). The key stays on the dev server (`server/chat.ts`), never in the browser. Each person only gets their own information in the context: a student sees their own case, Ananya sees her caseload, and staff see their tasks (with counselling notes left out).
+- **On Vercel**, Saathi needs no key at all: it goes through Vercel AI Gateway (`anthropic/claude-sonnet-5.5`), signing in with the deployment's own OIDC token. Gateway usage is billed to the Vercel team's AI Gateway credits. Setting `ANTHROPIC_API_KEY` in the Vercel project switches it back to calling Anthropic directly.
 - **Without a key**, Saathi uses a built-in helper that answers common questions from the demo data, so the demo still works offline.
 - If someone mentions self-harm or a crisis, a card with 112 and Tele-MANAS 14416 is pinned to the top of the chat.
 

@@ -141,7 +141,8 @@ export function Saathi() {
           await typeOut('Lots of people are asking me things right now. Please try again in a moment.');
           return;
         }
-        setMode('offline');
+        // Only give up on the AI for this visit if the server has no way to reach it.
+        if (err.error === 'no_key') setMode('offline');
       }
       await sleep(500);
       await typeOut(offlineAnswer(question, me, s.cases, s.tickets));
